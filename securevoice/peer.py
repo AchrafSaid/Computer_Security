@@ -1,5 +1,3 @@
-"""Full-duplex peer: one TCP connection, a reader thread for incoming voice
-messages, and thread-safe sending of outgoing ones (both directions at once)."""
 import hashlib
 import json
 import socket

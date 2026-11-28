@@ -1,11 +1,3 @@
-"""Tkinter GUIs: the voice peer (source / destination laptops), the inspection
-relay (middle laptop) and the offline cryptanalysis lab. All network callbacks
-are marshalled onto the Tk thread through a queue.
-
-Design direction: exact, calm, a little forensic - a signals lab at night.
-Neutral ink-grey surfaces, one teal accent for the primary action and the
-session's keys, amber only for warnings and the attacker, red/green only for
-results. Signature: the waveform bars of the logo, reused in the mic meter."""
 import hashlib
 import os
 import queue

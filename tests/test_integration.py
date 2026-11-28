@@ -1,6 +1,3 @@
-"""Integration tests over real TCP sockets on localhost:
-source <-> destination directly, and source <-> relay <-> destination,
-including the relay's tamper / replay / drop test modes."""
 import math
 import struct
 import threading

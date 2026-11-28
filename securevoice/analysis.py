@@ -1,12 +1,3 @@
-"""Brute force of the passphrase: the attack against the real AES-256 system.
-
-AES-256-GCM itself cannot be broken, but its key is only as strong as the
-passphrase behind it. If the two laptops share a short PIN, a man in the middle
-who captured the handshake can try every PIN, derive the key the same way the
-peers did, and check it against the handshake's HMAC proof. One match reveals
-the key, so the attacker can decrypt the voice and forge new messages. A long
-passphrase is not in the PIN space, so the attacker never gets the key.
-"""
 import hmac
 import time
 from typing import Callable, Iterable, Optional

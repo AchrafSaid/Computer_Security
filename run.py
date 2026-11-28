@@ -1,10 +1,3 @@
-"""Entry point.
-
-    python run.py peer                            # source or destination laptop
-    python run.py relay                           # middle laptop / man in the middle (GUI)
-    python run.py relay --cli --listen 12347 --dest 192.168.1.20 --dest-port 12348 --mode crack
-    python run.py relay --cli --mode forge --fake fake.wav --dest 192.168.1.20 --dest-port 12348
-"""
 import argparse
 
 from securevoice.peer import DEFAULT_PORT

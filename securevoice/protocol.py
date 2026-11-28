@@ -1,23 +1,3 @@
-"""Wire protocol: length-prefixed frames, authenticated handshake and the
-secure channel that applies AES-256-GCM to every frame.
-
-Frame   = len(4, big-endian, covers type+payload) | type(1) | payload
-HELLO   = JSON {name, nonce}                 initiator -> responder  (plaintext)
-HELLO   = JSON {name, nonce, proof}          responder -> initiator
-AUTH    = JSON {proof}                       initiator -> responder
-DATA    = seq(8) | ciphertext                (after handshake)
-BYE     = empty
-
-Security properties
-- Keys come from a pre-shared passphrase (see keys.py). Both sides contribute a
-  fresh random nonce, so every session has new layer keys.
-- Mutual authentication: each side sends HMAC-SHA256(auth key, role | transcript).
-  Without the passphrase a man in the middle cannot compute a valid proof, and
-  the initiator only sends its proof after the responder's proof checked out.
-- DATA frames: AES-GCM tag covers the ciphertext and the AAD (type|dir|seq);
-  receivers require strictly increasing sequence numbers, so modified,
-  reordered or replayed frames are rejected.
-"""
 import hashlib
 import json
 import os

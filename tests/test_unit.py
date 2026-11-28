@@ -1,4 +1,3 @@
-"""Unit tests: the AES cipher, key handling and framing."""
 import os
 import socket
 

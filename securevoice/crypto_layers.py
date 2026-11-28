@@ -1,8 +1,3 @@
-"""AES-256-GCM, the one authenticated cipher the live system uses.
-
-encrypt = AES-256-GCM(plaintext, nonce, aad)
-decrypt = AES-256-GCM verify tag + decrypt
-"""
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 

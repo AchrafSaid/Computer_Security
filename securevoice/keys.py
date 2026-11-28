@@ -1,20 +1,3 @@
-"""Key management with a pre-shared passphrase (no public-key cryptography).
-
-Both laptops type the same passphrase, agreed in person beforehand. For every
-session both sides pick a fresh random nonce and compute
-
-    master   = PBKDF2-HMAC-SHA256(passphrase, salt = nonce_I || nonce_R, iterations)
-    auth key = HKDF-SHA256(master, "auth")
-    aes key  = HKDF-SHA256(master, transcript)        (AES-256, the only cipher)
-
-so every session gets a new key although the passphrase stays the same. Each side
-proves it knows the passphrase with an HMAC-SHA256 over the handshake transcript;
-the passphrase itself is never sent.
-
-The voice is encrypted with AES-256-GCM only. A short passphrase (e.g. a 5-digit
-PIN) can be brute-forced from a captured handshake -- that weakness is the subject
-of the man-in-the-middle demonstration (see relay.py and analysis.py).
-"""
 import hashlib
 import hmac
 from dataclasses import dataclass

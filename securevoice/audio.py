@@ -1,4 +1,3 @@
-"""Microphone recording, playback and WAV I/O (16-bit PCM)."""
 import threading
 import wave
 from typing import Optional, Tuple

@@ -1,28 +1,3 @@
-"""Inspection relay for the middle laptop (the man in the middle).
-
-The source connects to this relay explicitly; the relay forwards every frame to
-the destination and back, and can act on the traffic from the middle position.
-
-Passive modes
-* "observe": log every frame (type, size, Shannon entropy) and save the captured
-  DATA ciphertext. Without the key this is only noise.
-* "crack":   observe, then brute-force the shared PIN from the captured handshake,
-  recover the AES key, and DECRYPT the intercepted voice -- the attacker hears the
-  real message. Neither side can tell, because a passive tap changes nothing.
-
-Active modes (modify the stream from the middle)
-* "tamper" / "replay" / "drop": corrupt / re-send / drop one DATA frame. With a
-  strong key these have no key, so the destination's AES-GCM / sequence checks
-  REJECT the message -- this demonstrates the defence working.
-* "forge":  brute-force the PIN, then DROP the source's real message and send the
-  destination a DIFFERENT (fake) voice message, encrypted with the recovered key.
-  Because the attacker holds the key, the forged frames pass every check, so the
-  destination plays the fake message and neither side notices.
-
-The active break ("forge") works only because the key was a short PIN that brute
-force could guess. A strong passphrase cannot be guessed, the attacker never gets
-the key, and tamper/replay/drop are caught -- that is the whole lesson.
-"""
 import json
 import math
 import os
@@ -50,7 +25,6 @@ class Intercepted:
 
     def __init__(self, direction: str):
         self.direction = direction
-        self.direction_byte = DIR_OF.get(direction, P.DIR_INITIATOR)
         self.started = time.time()
         self.last = self.started
         self.data = bytearray()
@@ -64,26 +38,6 @@ class Intercepted:
         raw = bytes(self.data[: len(self.data) // 2 * 2])
         arr = (np.frombuffer(raw, dtype="<i2") // 4).astype("<i2")
         return arr.tobytes()
-
-    def decrypt(self, aes_key: bytes) -> "tuple[bytes, Optional[dict]]":
-        """Decrypt every captured frame with the recovered key and reassemble the
-        original PCM (what the victim actually sent). Returns (pcm, meta)."""
-        from .crypto_layers import AESLayer
-        from .peer import K_BEGIN, K_CHUNK, K_END
-        aes = AESLayer(aes_key)
-        pcm = bytearray()
-        meta: Optional[dict] = None
-        for seq, ct in list(self.frames_data):          # snapshot: may still be filling
-            pt = aes.decrypt(ct, P.data_nonce(self.direction_byte, seq),
-                             P.data_aad(self.direction_byte, seq))
-            kind, body = pt[0], pt[1:]
-            if kind == K_BEGIN:
-                meta = json.loads(body)
-            elif kind == K_CHUNK:
-                pcm += body[4:]
-            elif kind == K_END:
-                pass
-        return bytes(pcm), meta
 
     def seconds(self, rate: int = 16000) -> float:
         return len(self.data) / 2 / rate
