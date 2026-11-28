@@ -1,4 +1,4 @@
-"""Unit tests: each layer, the combined cipher, key handling and framing."""
+"""Unit tests: the AES cipher, key handling and framing."""
 import os
 import socket
 
@@ -9,56 +9,13 @@ from cryptography.exceptions import InvalidTag
 
 from securevoice import keys as K
 from securevoice import protocol as P
-from securevoice.crypto_layers import AESLayer, AffineCipher, LayeredCipher, RowTransposition
+from securevoice.crypto_layers import AESLayer
 from securevoice.relay import shannon_entropy
 
 SAMPLES = [b"", b"A", b"HELLO WORLD", bytes(range(256)), os.urandom(5000)]
 
 
-# ---------- Layer 1: Affine ----------
-@pytest.mark.parametrize("data", SAMPLES)
-def test_affine_roundtrip(data):
-    c = AffineCipher(77, 201)
-    assert c.decrypt(c.encrypt(data)) == data
-
-
-def test_affine_known_vector():
-    # E(x) = (5x + 8) mod 256 ; x=0 -> 8, x=1 -> 13, x=255 -> (1275+8)%256 = 3
-    assert AffineCipher(5, 8).encrypt(bytes([0, 1, 255])) == bytes([8, 13, 3])
-
-
-def test_affine_rejects_even_a():
-    with pytest.raises(ValueError):
-        AffineCipher(4, 1)
-
-
-def test_affine_is_bijection():
-    c = AffineCipher(3, 7)
-    assert sorted(c.encrypt(bytes(range(256)))) == list(range(256))
-
-
-# ---------- Layer 2: Row transposition ----------
-@pytest.mark.parametrize("data", SAMPLES)
-def test_transposition_roundtrip(data):
-    t = RowTransposition([3, 1, 4, 0, 2])
-    assert t.decrypt(t.encrypt(data)) == data
-
-
-def test_transposition_permutes_only():
-    t = RowTransposition([1, 0])
-    data = b"ABCDEFGH"
-    ct = t.encrypt(data)
-    body = len(data).to_bytes(4, "big") + data       # 12 bytes, no padding
-    assert sorted(ct) == sorted(body) and ct != body
-
-
-def test_transposition_bad_key():
-    for key in ([0], [0, 0], [1, 2]):
-        with pytest.raises(ValueError):
-            RowTransposition(key)
-
-
-# ---------- Layer 3: AES-GCM ----------
+# ---------- AES-256-GCM ----------
 def test_aes_roundtrip_and_tamper():
     aes = AESLayer(os.urandom(32))
     n = os.urandom(12)
@@ -76,17 +33,9 @@ def test_aes_wrong_key_size():
         AESLayer(b"short")
 
 
-# ---------- Combined ----------
-@pytest.mark.parametrize("data", SAMPLES)
-def test_layered_roundtrip(data):
-    c = LayeredCipher((9, 33), [2, 0, 3, 1], os.urandom(32))
-    n = os.urandom(12)
-    assert c.decrypt(c.encrypt(data, n), n) == data
-
-
-def test_layered_ciphertext_looks_random():
-    c = LayeredCipher((9, 33), [2, 0, 3, 1], os.urandom(32))
-    ct = c.encrypt(bytes(20000), os.urandom(12))          # all-zero "silence"
+def test_aes_ciphertext_looks_random():
+    aes = AESLayer(os.urandom(32))
+    ct = aes.encrypt(bytes(20000), os.urandom(12))        # all-zero "silence"
     assert shannon_entropy(ct) > 7.9                       # max is 8 bits/byte
 
 
@@ -113,9 +62,7 @@ def test_proof_hmac():
 def test_derive_layer_keys_deterministic_and_valid():
     s = os.urandom(32)
     a, b = K.derive_layer_keys(s, b"ctx"), K.derive_layer_keys(s, b"ctx")
-    assert a == b
-    assert a.affine[0] % 2 == 1
-    assert sorted(a.transposition) == list(range(K.TRANSPOSITION_COLS))
+    assert a == b and len(a.aes) == 32
     assert K.derive_layer_keys(s, b"other").aes != a.aes
 
 

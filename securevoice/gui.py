@@ -2,7 +2,7 @@
 relay (middle laptop) and the offline cryptanalysis lab. All network callbacks
 are marshalled onto the Tk thread through a queue.
 
-Design direction: exact, calm, a little forensic – a signals lab at night.
+Design direction: exact, calm, a little forensic - a signals lab at night.
 Neutral ink-grey surfaces, one teal accent for the primary action and the
 session's keys, amber only for warnings and the attacker, red/green only for
 results. Signature: the waveform bars of the logo, reused in the mic meter."""
@@ -17,7 +17,6 @@ import tkinter as tk
 import tkinter.font as tkfont
 from tkinter import filedialog, messagebox, scrolledtext, ttk
 
-from . import analysis
 from . import audio
 from .keys import passphrase_warning
 from .peer import DEFAULT_PORT, Peer, VoiceMessage
@@ -209,16 +208,6 @@ class LevelMeter(tk.Canvas):
                              fill=colour if i < lit else C["button"])
 
 
-def _dot_image(colour: str, size: int = 8) -> tk.PhotoImage:
-    img = tk.PhotoImage(width=size, height=size)
-    c = (size - 1) / 2
-    for y in range(size):
-        for x in range(size):
-            if (x - c) ** 2 + (y - c) ** 2 <= (size / 2) ** 2:
-                img.put(colour, (x, y))
-    return img
-
-
 def _logo(master, accent):
     cv = tk.Canvas(master, width=36, height=36, bg=C["bg"], highlightthickness=0, bd=0)
     _round_rect(cv, 0, 0, 36, 36, 10, fill=accent, outline="")
@@ -256,7 +245,7 @@ def _tile(master, title, accent):
     inner = ttk.Frame(f, style="Card.TFrame", padding=(16, 12))
     inner.pack(fill="both", expand=True)
     ttk.Label(inner, text=title, style="Label.Card.TLabel").pack(anchor="w")
-    val = ttk.Label(inner, text="–", style="Value.Card.TLabel")
+    val = ttk.Label(inner, text="-", style="Value.Card.TLabel")
     val.pack(anchor="w", pady=(4, 0))
     note = ttk.Label(inner, text="", style="Muted.Card.TLabel")
     note.pack(anchor="w")
@@ -348,7 +337,7 @@ class PeerApp(_QueuedApp):
 
     def __init__(self, root: tk.Tk):
         super().__init__(root)
-        root.title("SecureVoice – Peer")
+        root.title("SecureVoice - Peer")
         self.k = _accent_styles(root, "peer")
         self.accent = ACCENTS["peer"]
         self.peer = None
@@ -488,7 +477,7 @@ class PeerApp(_QueuedApp):
             messagebox.showerror("Passphrase", "Enter the shared passphrase first "
                                  "(the same one on both laptops).")
             return
-        self.logmsg("The passphrase stays on this laptop – only an HMAC proof of it is exchanged")
+        self.logmsg("The passphrase stays on this laptop - only an HMAC proof of it is exchanged")
         warning = passphrase_warning(passphrase)
         if warning:
             self.logmsg("WARNING: " + warning)
@@ -566,9 +555,9 @@ class PeerApp(_QueuedApp):
     def _send(self, pcm, rate, ch, width):
         secs = len(pcm) / (rate * ch * width)
         if not pcm:
-            self.logmsg("Nothing was recorded – check the microphone permission for Terminal/Python")
+            self.logmsg("Nothing was recorded - check the microphone permission for Terminal/Python")
             return
-        self.logmsg(f"Recorded {secs:.1f}s – encrypting and sending…")
+        self.logmsg(f"Recorded {secs:.1f}s - encrypting and sending…")
 
         def run():
             try:
@@ -613,7 +602,7 @@ MODE_INFO = {
 class RelayApp(_QueuedApp):
     def __init__(self, root: tk.Tk):
         super().__init__(root)
-        root.title("SecureVoice – Man in the middle")
+        root.title("SecureVoice - Man in the middle")
         k = self.k = _accent_styles(root, "relay")
         self.accent = ACCENTS["relay"]
         self.relay = None
@@ -669,7 +658,7 @@ class RelayApp(_QueuedApp):
         self.btn.pack(side="right")
         self.stop_btn = ttk.Button(foot, text="Stop relay", command=self.stop_relay, state="disabled")
         self.stop_btn.pack(side="right", padx=(0, 8))
-        ttk.Label(foot, text="One mode per run — stop the relay to switch mode",
+        ttk.Label(foot, text="One mode per run - stop the relay to switch mode",
                   style="Muted.Card.TLabel").pack(side="left")
         self._mode_changed()
 
@@ -695,7 +684,6 @@ class RelayApp(_QueuedApp):
         ttk.Button(hb, text="▶  Noise", command=self.play_intercepted).pack(fill="x")
         ttk.Button(hb, text="▶  Decrypted", command=self.play_recovered).pack(fill="x", pady=(8, 0))
         ttk.Button(hb, text="■  Stop", command=audio.stop_playback).pack(fill="x", pady=(8, 0))
-        ttk.Button(hb, text="Cryptanalysis lab…", command=lambda: open_lab(self.root)).pack(fill="x", pady=(8, 0))
 
         act = _card(root, "Activity", fill="both", expand=True, pady=(0, 16))
         self.log = self._make_log(act, height=4)
@@ -769,7 +757,15 @@ class RelayApp(_QueuedApp):
             frames = sum(m.frames for m in items)
             size = sum(len(m.data) for m in items)
             self.tiles["frames"][0].configure(text=f"{frames:,}")
-            self.tiles["frames"][1].configure(text=f"{len(items)} voice message" + ("" if len(items) == 1 else "s"))
+            # Each row is a network burst, not a message: one voice message arrives
+            # in several bursts when WiFi delivers it in waves. Once cracked, show
+            # how many real messages those bursts actually reassemble into.
+            bursts = len(items)
+            note = f"{bursts} capture burst" + ("" if bursts == 1 else "s")
+            msgs = len(getattr(r, "recovered", []) or [])
+            if msgs:
+                note += f", {msgs} voice message" + ("" if msgs == 1 else "s")
+            self.tiles["frames"][1].configure(text=note)
             self.tiles["bytes"][0].configure(text=f"{size / 1e6:.2f} MB" if size >= 1e5 else f"{size / 1e3:.1f} KB")
             self.tiles["bytes"][1].configure(text=f"≈ {size / 32000:.0f} s of audio" if size else "nothing yet")
             if items and size != self._entropy_cache[0]:
@@ -783,13 +779,13 @@ class RelayApp(_QueuedApp):
             if transmitting and detections != self._alerted:
                 self._alerted = detections
                 self.post(self._append, self.log,
-                          "[relay] ⚠ source detected and intercepted — press ●  Record to capture "
+                          "[relay] ⚠ source detected and intercepted - press ●  Record to capture "
                           "your fake, then stop to inject it")
             if getattr(r, "cracking", False):
                 pct = int(r.crack_tries * 100 / max(r.crack_total, 1))
                 self.pill.set(f"Brute-forcing… {pct}%  ({r.crack_tries:,}/{r.crack_total:,})", WARN)
             elif transmitting:
-                self.pill.set("Source sending — record & inject!", BAD)
+                self.pill.set("Source sending - record & inject!", BAD)
             elif getattr(r, "injections", 0):
                 n = r.injections
                 self.pill.set(f"Fake injected ×{n} · PIN {r.cracked_pin}", WARN)
@@ -807,7 +803,7 @@ class RelayApp(_QueuedApp):
             return
         m = self.relay.intercepted[sel[0] if sel else -1]
         self.post(self._append, self.log,
-                  f"[relay] playing intercepted ciphertext as audio ({m.seconds():.1f}s) – "
+                  f"[relay] playing intercepted ciphertext as audio ({m.seconds():.1f}s) - "
                   "noise only, the speech cannot be recovered without the session key")
         audio.play(m.as_pcm())
 
@@ -826,7 +822,7 @@ class RelayApp(_QueuedApp):
             direction, pcm, rate = recovered[-1]   # the most recent complete message
             self.post(self._append, self.log,
                       f"[relay] playing the DECRYPTED real voice ({direction}, "
-                      f"{len(pcm) / 2 / rate:.1f}s) – recovered with the cracked PIN {r.cracked_pin}")
+                      f"{len(pcm) / 2 / rate:.1f}s) - recovered with the cracked PIN {r.cracked_pin}")
             audio.play(pcm, rate)
         threading.Thread(target=work, daemon=True).start()
 
@@ -847,7 +843,7 @@ class RelayApp(_QueuedApp):
                 except Exception as e:
                     messagebox.showerror("Fake recording", f"Cannot load that WAV:\n{e}")
                     return
-            # else: no fake yet — record it live when the source starts transmitting
+            # else: no fake yet - record it live when the source starts transmitting
         try:
             relay = InspectionRelay(int(self.lport.get()), self.dhost.get().strip(),
                                     int(self.dport.get()), mode, int(self.trigger.get()),
@@ -877,7 +873,7 @@ class RelayApp(_QueuedApp):
         if not r:
             return
         self.stop_btn.configure(state="disabled")
-        self.post(self._append, self.log, "[relay] stopping — the peers will disconnect; reconnect "
+        self.post(self._append, self.log, "[relay] stopping - the peers will disconnect; reconnect "
                   "them after you restart the relay (a new session resets the sequence numbers)")
         threading.Thread(target=r.stop, daemon=True).start()
 
@@ -888,194 +884,6 @@ class RelayApp(_QueuedApp):
             rb.configure(state="normal")
         self._mode_changed()                               # restore the fake-row state for the mode
 
-
-# ---------------------------------------------------------------------------
-# Cryptanalysis lab
-# ---------------------------------------------------------------------------
-ATTACK_INFO = {
-    "Ciphertext-only": "The attacker has only the ciphertext, exactly what the middle laptop "
-                       "captures. Tools: brute force over all keys, byte statistics, and a "
-                       "pattern (smoothness) search over all column orders.",
-    "Known-plaintext": "The attacker also knows the first {known:.1f} s of the original audio "
-                       "(for example a standard greeting) and lines it up with the ciphertext.",
-    "Chosen-plaintext": "The attacker can get messages of their choice encrypted with the same "
-                        "keys (for example by playing chosen sounds into the sender's microphone) "
-                        "and studies the output: all 0x00, all 0x01, then a column-marker pattern.",
-}
-
-
-class LabApp(_QueuedApp):
-    """Offline cryptanalysis lab: encrypts one of your recordings with 1, 2 and 3
-    layers and runs ciphertext-only, known-plaintext and chosen-plaintext attacks."""
-
-    def __init__(self, root):
-        super().__init__(root)
-        root.title("SecureVoice – Cryptanalysis lab")
-        k = self.k = _accent_styles(root, "lab")
-        self.accent = ACCENTS["lab"]
-        self.results, self.pcm, self.rate, self.ch, self.known_secs = [], b"", 16000, 1, 0.5
-        self.pill = _header(root, self.accent, "Cryptanalysis lab · offline, on your own recording")
-        self.pill.set("Ready", MUTED)
-
-        cfg = _card(root, "Experiment")
-        g = ttk.Frame(cfg, style="Card.TFrame")
-        g.pack(fill="x")
-        g.columnconfigure(1, weight=1)
-        self.path = tk.StringVar(value=self._latest_recording())
-        self.secs = tk.StringVar(value="20")
-        self.known = tk.StringVar(value="0.5")
-        ttk.Label(g, text="Recording (WAV)", style="Label.Card.TLabel").grid(row=0, column=0, sticky="w", padx=(0, 12), pady=4)
-        ttk.Entry(g, textvariable=self.path, style=f"{k}.TEntry").grid(row=0, column=1, columnspan=3, sticky="we")
-        ttk.Button(g, text="Browse…", command=self._browse).grid(row=0, column=4, padx=(8, 0))
-        ttk.Label(g, text="Use first (s)", style="Label.Card.TLabel").grid(row=1, column=0, sticky="w", pady=4)
-        ttk.Entry(g, textvariable=self.secs, style=f"{k}.TEntry", width=6).grid(row=1, column=1, sticky="w")
-        ttk.Label(g, text="Attacker knows first (s)", style="Label.Card.TLabel").grid(row=1, column=2, sticky="e", padx=(0, 12))
-        ttk.Entry(g, textvariable=self.known, style=f"{k}.TEntry", width=6).grid(row=1, column=3, sticky="w")
-        self.run_btn = ttk.Button(g, text="Run all attacks", style=f"{k}.Accent.TButton", command=self.run)
-        self.run_btn.grid(row=1, column=4, padx=(8, 0))
-        self.status = ttk.Label(cfg, text="Keys are random for each run · nothing is sent on the network",
-                                style="Muted.Card.TLabel")
-        self.status.pack(anchor="w", pady=(8, 0))
-
-        body = ttk.Frame(root, padding=(16, 0, 16, 16))
-        body.pack(fill="both", expand=True)
-        left = ttk.Frame(body)
-        left.pack(side="left", fill="both", expand=True)
-        right = ttk.Frame(body)
-        right.pack(side="left", fill="both", padx=(12, 0))
-
-        res = _card(left, "Results", fill="both", expand=True, pady=0, padx=0)
-        cols = ("layers", "attack", "result", "recovered", "time")
-        self.tree = ttk.Treeview(res, columns=cols, show="tree headings", height=9, selectmode="browse")
-        self._dots = {"broken": _dot_image(BAD), "safe": _dot_image(GOOD)}
-        self.tree.heading("#0", text="")
-        self.tree.column("#0", width=28, minwidth=28, stretch=False)
-        for c, title, w in zip(cols, ("Layers", "Attack", "Result", "Recovered", "Time"),
-                               (240, 132, 92, 104, 64)):
-            self.tree.heading(c, text=title, anchor="w")
-            self.tree.column(c, width=w, anchor="w")
-        self.tree.pack(fill="both", expand=True)
-        self.tree.bind("<<TreeviewSelect>>", lambda e: self._show_detail())
-        btns = ttk.Frame(res, style="Card.TFrame")
-        btns.pack(fill="x", pady=(12, 0))
-        ttk.Button(btns, text="▶  Play original", command=self.play_original).pack(side="left")
-        ttk.Button(btns, text="▶  Play attacker's result", command=self.play_result).pack(side="left", padx=8)
-        ttk.Button(btns, text="■  Stop", command=audio.stop_playback).pack(side="left")
-
-        self.tiles = {}
-        for key, title in (("classic", "Without AES"), ("aes", "With AES")):
-            f, val, note = _tile(right, title, self.accent)
-            f.pack(fill="x", pady=(0, 12))
-            self.tiles[key] = (val, note)
-        det = _card(right, "Details", fill="both", expand=True, pady=0, padx=0)
-        self.detail = _ScrolledText(det, width=42, height=6, wrap="word", font=F["small"], state="disabled",
-                                    spacing1=2, spacing3=2)
-        self.detail.tag_configure("h", foreground=C["fg"], font=F["base"])
-        self.detail.pack(fill="both", expand=True)
-
-    @staticmethod
-    def _latest_recording() -> str:
-        if not os.path.isdir("received"):
-            return ""
-        wavs = [os.path.join("received", n) for n in os.listdir("received") if n.endswith(".wav")]
-        return max(wavs, key=os.path.getmtime) if wavs else ""
-
-    def _browse(self):
-        p = filedialog.askopenfilename(filetypes=[("WAV audio", "*.wav")], initialdir="received")
-        if p:
-            self.path.set(p)
-
-    def run(self):
-        try:
-            pcm, rate, ch, width = audio.load_wav(self.path.get())
-            secs, known = float(self.secs.get()), float(self.known.get())
-        except Exception as e:
-            messagebox.showerror("Lab", f"Cannot load recording: {e}")
-            return
-        if width != 2:
-            messagebox.showerror("Lab", "Only 16-bit WAV files are supported.")
-            return
-        self.pcm = pcm[: int(rate * secs) * ch * 2]
-        self.rate, self.ch, self.known_secs = rate, ch, known
-        self.results = []
-        self.tree.delete(*self.tree.get_children())
-        for val, note in self.tiles.values():
-            val.configure(text="–", foreground=C["fg"])
-            note.configure(text="")
-        self.run_btn.configure(state="disabled")
-        self.pill.set("Running…", WARN)
-        self.status.configure(text="Running… the two pattern searches take a few seconds each")
-        known_bytes = int(rate * known) * ch * 2
-
-        def work():
-            try:
-                analysis.run_attacks(self.pcm, known_bytes, on_result=lambda r: self.post(self._add, r))
-                self.post(self.status.configure, {"text": "Done · select a row for details, then play the result"})
-                self.post(self.pill.set, "Done", GOOD)
-            except Exception as e:
-                self.post(self.status.configure, {"text": f"Error: {e}"})
-                self.post(self.pill.set, "Error", BAD)
-            self.post(lambda: self.run_btn.configure(state="normal"))
-        threading.Thread(target=work, daemon=True).start()
-
-    def _add(self, r):
-        self.results.append(r)
-        self.tree.insert("", "end", iid=str(len(self.results) - 1),
-                         image=self._dots["broken" if r["success"] else "safe"],
-                         values=(r["case"], r["attack"], "Broken" if r["success"] else "Resisted",
-                                 f"{r['recovered']:.0%}", f"{r['secs']:.2f} s"))
-        for key, group in (("classic", [x for x in self.results if x["layers"] < 3]),
-                           ("aes", [x for x in self.results if x["layers"] == 3])):
-            if group:
-                broken = sum(x["success"] for x in group)
-                val, note = self.tiles[key]
-                val.configure(text=f"{broken} of {len(group)} broken", foreground=BAD if broken else GOOD)
-                note.configure(text="voice recovered by the attacker" if broken else "attacker hears only noise")
-
-    def _selected(self):
-        sel = self.tree.selection()
-        return self.results[int(sel[0])] if sel else None
-
-    def _show_detail(self):
-        r = self._selected()
-        if not r:
-            return
-        equiv = (r["success"] and r["key"].split(" cols")[0] != r["real_key"].split(" cols")[0])
-        self.detail.configure(state="normal")
-        self.detail.delete("1.0", "end")
-        self.detail.insert("end", f"{r['attack']} attack on {r['case']}\n\n", ("h",))
-        self.detail.insert("end", f"Attacker's position: {ATTACK_INFO[r['attack']].format(known=self.known_secs)}\n\n"
-                                  f"What happened: {r['detail']}.\n\n"
-                                  f"Key the attacker found: {r['key']}\n"
-                                  f"Real key:               {r['real_key']}\n"
-                           + ("(A different but equivalent Affine key gives the same audio with inverted polarity.)\n"
-                              if equiv else "")
-                           + f"\nVoice recovered: {r['recovered']:.0%} (correlation with the original).")
-        self.detail.configure(state="disabled")
-
-    def play_original(self):
-        if self.pcm:
-            audio.play(self.pcm, self.rate, self.ch)
-
-    def play_result(self):
-        r = self._selected()
-        if not r:
-            return
-        import numpy as np
-        pcm = r["audio"]
-        if not r["success"]:                     # noise: play at a quarter volume
-            pcm = (np.frombuffer(pcm, dtype="<i2") // 4).astype("<i2").tobytes()
-        audio.play(pcm, self.rate, self.ch)
-
-
-def open_lab(master=None):
-    LabApp(tk.Toplevel(master) if master else make_root())
-
-
-def run_lab():
-    root = make_root()
-    LabApp(root)
-    root.mainloop()
 
 
 def run_peer():

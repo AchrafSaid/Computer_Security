@@ -220,12 +220,12 @@ class InspectionRelay:
         if not r["success"]:
             self._crack_failed = True
             self.on_log(f"[relay] brute force gave up after {r['tries']:,} guesses in "
-                        f"{r['secs']:.1f}s — the passphrase is not a short PIN (safe).")
+                        f"{r['secs']:.1f}s - the passphrase is not a short PIN (safe).")
             return None
         self._cracked = True
         self.cracked_pin, self.aes_key = r["passphrase"], r["aes_key"]
         self.on_log(f"[relay] *** CRACKED the PIN by brute force: '{r['passphrase']}' "
-                    f"({r['tries']:,} guesses, {r['secs']:.1f}s) — AES-256 key recovered ***")
+                    f"({r['tries']:,} guesses, {r['secs']:.1f}s) - AES-256 key recovered ***")
         return self.aes_key
 
     def inject_fake(self, pcm: bytes, rate: int = 16000) -> bool:
@@ -287,17 +287,17 @@ class InspectionRelay:
 
     def recover_all(self) -> list:
         """Brute-force the PIN (once) and decrypt the captured ciphertext into the
-        real voice. Collects every DATA frame per direction — one voice message can
-        be split across several time-bursts on a slow network — decrypts them in
+        real voice. Collects every DATA frame per direction - one voice message can
+        be split across several time-bursts on a slow network - decrypts them in
         sequence order and reassembles whole messages by their K_BEGIN/K_CHUNK/K_END
         markers. Messages are returned in the order they were captured, so the LAST
         entry is the most recent one sent. Returns [(direction, pcm, rate), ...].
         Safe to call live."""
         if not self.intercepted:
-            self.on_log("[relay] nothing captured yet — have a peer send a message first")
+            self.on_log("[relay] nothing captured yet - have a peer send a message first")
             return []
         if not self._cracked and not self._handshake_ready():
-            self.on_log("[relay] handshake not captured yet — wait for the peers to connect")
+            self.on_log("[relay] handshake not captured yet - wait for the peers to connect")
             return []
         key = self._ensure_cracked()
         if not key:
@@ -464,7 +464,7 @@ class InspectionRelay:
                             if action == "claim":
                                 out = []
                                 self.on_log(f"[relay] *** {label} IS TRANSMITTING (message "
-                                            f"#{self.detections}) — intercepting and dropping the real "
+                                            f"#{self.detections}) - intercepting and dropping the real "
                                             "message; record a fake and inject it ***")
                                 self._ensure_cracked()
                                 if self.fake_pcm:        # pre-staged fake: inject right away
