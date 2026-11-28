@@ -8,10 +8,6 @@ from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 from .crypto_layers import AESLayer
 
 NONCE_LEN = 16
-# Key-stretching rounds for PBKDF2. Real systems use >=200,000 to slow down
-# offline guessing. We use a small value so the brute-force MITM demo finishes in
-# a second or two; the lesson (a strong passphrase is still safe, a short PIN is
-# not) does not depend on this number -- it is the size of the passphrase space.
 PBKDF2_ITERATIONS = 1_000
 MIN_PASSPHRASE_LEN = 12
 
@@ -31,7 +27,6 @@ def auth_key(master: bytes) -> bytes:
 
 
 def proof(key: bytes, role: bytes, transcript: bytes) -> bytes:
-    """HMAC-SHA256 that shows the sender knows the passphrase (role = b"I" or b"R")."""
     return hmac.new(key, role + transcript, hashlib.sha256).digest()
 
 
@@ -40,7 +35,6 @@ def check_proof(key: bytes, role: bytes, transcript: bytes, received: bytes) -> 
 
 
 def passphrase_warning(passphrase: str) -> str:
-    """Empty string if the passphrase looks reasonable, otherwise a warning."""
     if len(passphrase) < MIN_PASSPHRASE_LEN:
         return (f"Passphrase is short ({len(passphrase)} characters). Someone who captures the "
                 f"handshake can guess it offline by brute force - use {MIN_PASSPHRASE_LEN}+ "
@@ -50,15 +44,12 @@ def passphrase_warning(passphrase: str) -> str:
 
 @dataclass
 class LayerKeys:
-    """The session's AES-256 key."""
     aes: bytes
 
 
 def derive_layer_keys(secret: bytes, context: bytes) -> LayerKeys:
-    """Expand one session secret into the AES-256 key."""
     return LayerKeys(_hkdf(secret, b"securevoice-v1|" + context, 32))
 
 
 def build_cipher(keys: LayerKeys) -> AESLayer:
-    """The live cipher is AES-256-GCM only."""
     return AESLayer(keys.aes)

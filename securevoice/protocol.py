@@ -20,13 +20,9 @@ class ProtocolError(Exception):
 
 
 class SecurityError(ProtocolError):
-    """Raised when an integrity / authenticity check fails."""
+    pass
 
 
-# ---------------- AES-GCM nonce / AAD for DATA frames ----------------
-# A DATA frame's nonce and additional authenticated data are derived from the
-# sending direction and the sequence number, so the relay can reconstruct them
-# too once it has cracked the key (see relay.py).
 def data_nonce(direction: int, seq: int) -> bytes:
     return bytes([direction, 0, 0, 0]) + seq.to_bytes(8, "big")
 
@@ -35,7 +31,6 @@ def data_aad(direction: int, seq: int) -> bytes:
     return bytes([T_DATA, direction]) + seq.to_bytes(8, "big")
 
 
-# ---------------- framing ----------------
 def _recv_exact(sock: socket.socket, n: int) -> bytes:
     buf = bytearray()
     while len(buf) < n:
@@ -59,8 +54,6 @@ def recv_frame(sock: socket.socket) -> Tuple[int, bytes]:
 
 
 def parse_frames(buffer: bytearray):
-    """Incrementally parse frames from a byte buffer (used by the relay).
-    Yields (type, payload, raw_bytes) and removes them from the buffer."""
     while len(buffer) >= 4:
         (length,) = struct.unpack(">I", buffer[:4])
         if length < 1 or length > MAX_FRAME or len(buffer) < 4 + length:
@@ -70,7 +63,6 @@ def parse_frames(buffer: bytearray):
         yield raw[4], raw[5:], raw
 
 
-# ---------------- secure channel ----------------
 class SecureChannel:
     def __init__(self, sock: socket.socket, cipher, send_dir: int, recv_dir: int,
                  peer_name: str, layer_keys: K.LayerKeys):
@@ -96,7 +88,6 @@ class SecureChannel:
             send_frame(self.sock, T_DATA, seq.to_bytes(8, "big") + ct)
 
     def recv(self) -> Optional[bytes]:
-        """Returns decrypted plaintext, or None when the peer said BYE."""
         ftype, payload = recv_frame(self.sock)
         if ftype == T_BYE:
             return None
@@ -127,7 +118,6 @@ class SecureChannel:
             pass
 
 
-# ---------------- handshake ----------------
 WRONG_PASSPHRASE = ("authentication failed: the other side does not know the same "
                     "passphrase (wrong passphrase, or someone in the middle)")
 
@@ -158,9 +148,6 @@ def _session(passphrase: str, name_i: str, name_r: str, nonce_i: bytes, nonce_r:
 
 def recompute_session(passphrase: str, name_i: str, name_r: str,
                       nonce_i: bytes, nonce_r: bytes, iterations: int = K.PBKDF2_ITERATIONS):
-    """Public wrapper over _session: given a candidate passphrase and the handshake
-    nonces/names, return (auth_key, transcript, layer_keys). The relay uses this to
-    test guessed passphrases and, on a hit, to derive the AES key."""
     return _session(passphrase, name_i, name_r, nonce_i, nonce_r, iterations)
 
 
@@ -185,7 +172,7 @@ def handshake_responder(sock, passphrase: str, name: str) -> SecureChannel:
                                           "proof": K.proof(akey, b"R", transcript).hex()}).encode())
     try:
         data = _read_json(sock, T_AUTH, "AUTH")
-    except ConnectionError:            # the initiator rejected our proof and hung up
+    except ConnectionError:
         raise SecurityError(WRONG_PASSPHRASE)
     if not K.check_proof(akey, b"I", transcript, bytes.fromhex(data.get("proof", ""))):
         raise SecurityError(WRONG_PASSPHRASE)

@@ -45,7 +45,6 @@ class Peer:
         self._incoming = {}
         self._reader: Optional[threading.Thread] = None
 
-    # ---------- connection setup ----------
     def listen_and_accept(self, port: int = DEFAULT_PORT, host: str = "0.0.0.0",
                           timeout: Optional[float] = None,
                           ready: Optional[threading.Event] = None) -> None:
@@ -61,7 +60,7 @@ class Peer:
         try:
             conn, addr = srv.accept()
         finally:
-            srv.close()          # free the port as soon as the single peer is accepted
+            srv.close()
             self._listener = None
         conn.settimeout(None)
         self.on_log(f"Connection from {addr[0]}:{addr[1]}")
@@ -82,7 +81,6 @@ class Peer:
         self._reader = threading.Thread(target=self._read_loop, daemon=True)
         self._reader.start()
 
-    # ---------- sending ----------
     def send_voice(self, pcm: bytes, sample_rate: int, channels: int = 1, sample_width: int = 2) -> int:
         ch = self._require()
         msg_id = self._next_msg_id
@@ -109,7 +107,6 @@ class Peer:
             raise RuntimeError("not connected")
         return self.channel
 
-    # ---------- receiving ----------
     def _read_loop(self) -> None:
         err: Optional[Exception] = None
         try:
@@ -125,7 +122,7 @@ class Peer:
         except (ConnectionError, OSError) as e:
             err = e
             self.on_log(f"Connection lost: {e}")
-        except Exception as e:  # malformed plaintext etc.
+        except Exception as e:
             err = e
             self.on_log(f"Protocol error: {e}")
         finally:

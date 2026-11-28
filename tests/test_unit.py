@@ -14,7 +14,6 @@ from securevoice.relay import shannon_entropy
 SAMPLES = [b"", b"A", b"HELLO WORLD", bytes(range(256)), os.urandom(5000)]
 
 
-# ---------- AES-256-GCM ----------
 def test_aes_roundtrip_and_tamper():
     aes = AESLayer(os.urandom(32))
     n = os.urandom(12)
@@ -34,16 +33,15 @@ def test_aes_wrong_key_size():
 
 def test_aes_ciphertext_looks_random():
     aes = AESLayer(os.urandom(32))
-    ct = aes.encrypt(bytes(20000), os.urandom(12))        # all-zero "silence"
-    assert shannon_entropy(ct) > 7.9                       # max is 8 bits/byte
+    ct = aes.encrypt(bytes(20000), os.urandom(12))
+    assert shannon_entropy(ct) > 7.9
 
 
-# ---------- Keys (pre-shared passphrase) ----------
 def test_session_master_depends_on_passphrase_and_salt():
     salt = os.urandom(32)
     m = K.session_master("blue river 42 tiger", salt, iterations=1000)
     assert m == K.session_master("blue river 42 tiger", salt, iterations=1000) and len(m) == 32
-    assert m != K.session_master("blue river 42 tigeR", salt, iterations=1000)   # one letter differs
+    assert m != K.session_master("blue river 42 tigeR", salt, iterations=1000)
     assert m != K.session_master("blue river 42 tiger", os.urandom(32), iterations=1000)
     with pytest.raises(ValueError):
         K.session_master("", salt)
@@ -53,9 +51,9 @@ def test_proof_hmac():
     key, t = os.urandom(32), os.urandom(32)
     p = K.proof(key, b"I", t)
     assert K.check_proof(key, b"I", t, p)
-    assert not K.check_proof(key, b"R", t, p)                 # roles are not interchangeable
-    assert not K.check_proof(os.urandom(32), b"I", t, p)      # wrong key
-    assert not K.check_proof(key, b"I", os.urandom(32), p)    # different session
+    assert not K.check_proof(key, b"R", t, p)
+    assert not K.check_proof(os.urandom(32), b"I", t, p)
+    assert not K.check_proof(key, b"I", os.urandom(32), p)
 
 
 def test_derive_layer_keys_deterministic_and_valid():
@@ -71,16 +69,13 @@ def test_passphrase_warning():
 
 
 def test_brute_force_recovers_weak_pin():
-    """A captured handshake with a 4-digit PIN is broken by brute force; the
-    recovered key is the real AES key. A strong passphrase is not found."""
     from securevoice.analysis import brute_force_passphrase, pin_candidates
     name_i, name_r = "alice", "bob"
     ni, nr = os.urandom(16), os.urandom(16)
     akey, transcript, lk = P.recompute_session("7391", name_i, name_r, ni, nr)
-    proof_r = K.proof(akey, b"R", transcript)                 # what the relay captures
+    proof_r = K.proof(akey, b"R", transcript)
     r = brute_force_passphrase(name_i, name_r, ni, nr, proof_r)
     assert r["success"] and r["passphrase"] == "7391" and r["aes_key"] == lk.aes
-    # a strong passphrase is not in the PIN space -> brute force fails
     ak2, t2, _ = P.recompute_session("correct horse battery staple", name_i, name_r, ni, nr)
     pr2 = K.proof(ak2, b"R", t2)
     assert not brute_force_passphrase(name_i, name_r, ni, nr, pr2,
@@ -111,7 +106,7 @@ def test_handshake_same_passphrase_gives_same_fresh_keys():
     i, r = _handshake("correct horse battery staple", "correct horse battery staple")
     assert i.layer_keys == r.layer_keys and i.peer_name == "bob" and r.peer_name == "alice"
     i2, r2 = _handshake("correct horse battery staple", "correct horse battery staple")
-    assert i2.layer_keys.aes != i.layer_keys.aes                 # new nonces -> new session keys
+    assert i2.layer_keys.aes != i.layer_keys.aes
     i.send(b"hello"); assert r.recv() == b"hello"
     for c in (i, r, i2, r2):
         c.close()
@@ -123,7 +118,6 @@ def test_handshake_wrong_passphrase_rejected_on_both_sides():
     assert isinstance(r, P.SecurityError) and "passphrase" in str(r)
 
 
-# ---------- Framing ----------
 def test_frame_roundtrip():
     a, b = socket.socketpair()
     P.send_frame(a, P.T_DATA, b"xyz")

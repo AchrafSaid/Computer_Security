@@ -13,5 +13,4 @@ class AESLayer:
         return self._aes.encrypt(nonce, data, aad)
 
     def decrypt(self, data: bytes, nonce: bytes, aad: bytes = b"") -> bytes:
-        # raises cryptography.exceptions.InvalidTag on any tampering
         return self._aes.decrypt(nonce, data, aad)

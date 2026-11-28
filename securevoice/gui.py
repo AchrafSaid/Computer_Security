@@ -14,30 +14,25 @@ from .keys import passphrase_warning
 from .peer import DEFAULT_PORT, Peer, VoiceMessage
 from .relay import MODES, InspectionRelay, shannon_entropy
 
-# ---------------------------------------------------------------------------
-# Design tokens
-# ---------------------------------------------------------------------------
 C = {"bg": "#0e0f13", "card": "#15161b", "field": "#1d1f25", "button": "#24262d",
      "hover": "#2d3038", "border": "#26272d", "fg": "#ececef", "secondary": "#a3a6af",
      "muted": "#7f838d", "faint": "#5c606a", "ink": "#0b0d11"}
-ACCENT = "#3cc9b5"                                   # teal: primary action + session keys
+ACCENT = "#3cc9b5"
 GOOD, BAD, WARN, MUTED = "#4cc38a", "#e5484d", "#e5a33b", C["muted"]
 ACCENTS = {"peer": ACCENT, "relay": ACCENT, "lab": ACCENT}
 MAC = sys.platform == "darwin"
 WIN = sys.platform == "win32"
 MONO = ("Menlo", 12) if MAC else ("Consolas", 10)
-F = {}  # fonts, filled in by apply_theme()
+F = {}
 
 
 def _mix(c1: str, c2: str, t: float) -> str:
-    """Blend colour c1 towards c2 by t (0 = c1, 1 = c2)."""
     a = [int(c1[i:i + 2], 16) for i in (1, 3, 5)]
     b = [int(c2[i:i + 2], 16) for i in (1, 3, 5)]
     return "#" + "".join(f"{round(x + (y - x) * t):02x}" for x, y in zip(a, b))
 
 
 def _dpi_aware() -> None:
-    """Sharp (non-blurry) text on scaled Windows displays. Must run before Tk()."""
     if WIN:
         try:
             import ctypes
@@ -60,7 +55,6 @@ def apply_theme(root) -> None:
                  bordercolor=C["border"], lightcolor=C["field"], darkcolor=C["field"],
                  troughcolor=C["field"], focuscolor=C["hover"], selectbackground=C["hover"],
                  selectforeground=C["fg"], insertcolor=C["fg"], arrowcolor=C["muted"], font=F["base"])
-    # surfaces and text
     st.configure("TFrame", background=C["bg"])
     st.configure("Card.TFrame", background=C["card"])
     st.configure("TLabel", background=C["bg"])
@@ -72,7 +66,6 @@ def apply_theme(root) -> None:
     st.configure("Section.Card.TLabel", background=C["card"], foreground=C["fg"], font=F["section"])
     st.configure("Value.Card.TLabel", background=C["card"], font=F["value"])
     st.configure("Timer.Card.TLabel", background=C["card"], font=F["timer"])
-    # controls
     flat = dict(bordercolor=C["border"], lightcolor=C["button"], darkcolor=C["button"], relief="flat")
     st.configure("TButton", background=C["button"], padding=(16, 4), **flat)
     st.map("TButton", background=[("disabled", C["field"]), ("pressed", C["hover"]), ("active", C["hover"])],
@@ -111,7 +104,6 @@ def apply_theme(root) -> None:
 
 
 def _accent_styles(root, key: str) -> str:
-    """Per-window accent variants of the buttons, toggles and inputs."""
     acc = ACCENTS[key]
     st = ttk.Style(root)
     k = key.capitalize()
@@ -125,7 +117,7 @@ def _accent_styles(root, key: str) -> str:
                bordercolor=[("disabled", C["border"]), ("active", hi)],
                lightcolor=[("disabled", C["field"]), ("active", hi)],
                darkcolor=[("disabled", C["field"]), ("active", hi)])
-    sel = C["hover"]                                  # selection is a neutral surface step
+    sel = C["hover"]
     st.configure(f"{k}.Seg.Toolbutton", background=C["field"], foreground=C["secondary"], padding=(16, 4),
                  anchor="center", bordercolor=C["border"], lightcolor=C["field"], darkcolor=C["field"])
     st.map(f"{k}.Seg.Toolbutton", background=[("selected", sel), ("active", C["button"])],
@@ -141,8 +133,6 @@ def _accent_styles(root, key: str) -> str:
 
 
 class _ScrolledText(scrolledtext.ScrolledText):
-    """ScrolledText with a themed (ttk) scrollbar instead of the plain white one."""
-
     def __init__(self, master=None, **kw):
         kw.setdefault("padx", 12)
         kw.setdefault("pady", 8)
@@ -154,9 +144,6 @@ class _ScrolledText(scrolledtext.ScrolledText):
         self.frame.configure(bg=C["field"])
 
 
-# ---------------------------------------------------------------------------
-# Small custom widgets
-# ---------------------------------------------------------------------------
 def _round_rect(cv, x1, y1, x2, y2, r, **kw):
     pts = [x1 + r, y1, x2 - r, y1, x2, y1, x2, y1 + r, x2, y2 - r, x2, y2,
            x2 - r, y2, x1 + r, y2, x1, y2, x1, y2 - r, x1, y1 + r, x1, y1]
@@ -164,8 +151,6 @@ def _round_rect(cv, x1, y1, x2, y2, r, **kw):
 
 
 class Pill(tk.Canvas):
-    """Quiet status: a coloured dot and plain text, no capsule."""
-
     def __init__(self, master, bg=C["bg"]):
         self.font = tkfont.Font(font=F["small"])
         h = self.font.metrics("linespace") + 8
@@ -181,7 +166,6 @@ class Pill(tk.Canvas):
 
 
 class LevelMeter(tk.Canvas):
-    """Microphone level drawn as waveform bars, the same mark as the logo."""
     PATTERN = (0.36, 0.73, 1.0, 0.64, 0.27, 0.5, 0.86, 0.45)
 
     def __init__(self, master, accent, bars=24, height=20):
@@ -321,9 +305,6 @@ class _QueuedApp:
         widget.configure(state="disabled")
 
 
-# ---------------------------------------------------------------------------
-# Peer (source / destination)
-# ---------------------------------------------------------------------------
 class PeerApp(_QueuedApp):
     PORTS = {"listen": str(DEFAULT_PORT + 1), "connect": str(DEFAULT_PORT)}
 
@@ -335,11 +316,10 @@ class PeerApp(_QueuedApp):
         self.peer = None
         self.recorder = audio.Recorder()
         self.rec_start = None
-        self.received = []  # list[VoiceMessage]
+        self.received = []
         os.makedirs("received", exist_ok=True)
         self._build()
 
-    # ---------- layout ----------
     def _build(self):
         k = self.k
         self.pill = _header(self.root, self.accent, f"Peer · encrypted voice messages · this laptop {local_ip()}")
@@ -435,7 +415,7 @@ class PeerApp(_QueuedApp):
     def _role_changed(self):
         role = self.role.get()
         other = "connect" if role == "listen" else "listen"
-        if self.port.get() == self.PORTS[other]:          # follow the demo's default ports
+        if self.port.get() == self.PORTS[other]:
             self.port.set(self.PORTS[role])
         if role == "listen":
             self.host_entry.configure(state="disabled")
@@ -457,7 +437,6 @@ class PeerApp(_QueuedApp):
     def logmsg(self, text):
         self.post(self._append, self.log, text)
 
-    # ---------- connection ----------
     def start(self):
         try:
             port = int(self.port.get())
@@ -479,7 +458,7 @@ class PeerApp(_QueuedApp):
                          on_log=self.logmsg,
                          on_closed=lambda e: self.post(self._on_closed, e))
         self.start_btn.configure(state="disabled")
-        role, host = self.role.get(), self.host.get().strip()   # read Tk values on the GUI thread
+        role, host = self.role.get(), self.host.get().strip()
         self.pill.set("Waiting for peer…" if role == "listen" else "Connecting…", WARN)
 
         def run():
@@ -511,7 +490,6 @@ class PeerApp(_QueuedApp):
         self.file_btn.configure(state="disabled")
         self.start_btn.configure(state="normal")
 
-    # ---------- voice ----------
     def toggle_record(self):
         if self.rec_start is None:
             try:
@@ -578,15 +556,9 @@ class PeerApp(_QueuedApp):
         self.root.destroy()
 
 
-# ---------------------------------------------------------------------------
-# Relay (man in the middle)
-# ---------------------------------------------------------------------------
 MODE_INFO = {
     "observe": "Passive · forwards everything unchanged and measures the ciphertext (noise)",
     "crack": "Passive · brute-forces the shared PIN from the handshake, then decrypts the REAL voice · neither side notices",
-    "tamper": "Active · flips one bit in DATA frame #{n} · with a strong key the receiver rejects it (integrity check)",
-    "replay": "Active · re-sends an earlier frame at DATA frame #{n} · the receiver rejects it (sequence check)",
-    "drop": "Active · deletes DATA frame #{n} · the receiver rejects the message (missing frame)",
     "forge": "Active · detects the sender (either direction), drops the real message, and injects a fake you record live · the receiver accepts it as genuine",
 }
 
@@ -603,7 +575,7 @@ class RelayApp(_QueuedApp):
         self.rec_start = None
         self.fake_pcm_recorded = None
         self.fake_rate_recorded = audio.SAMPLE_RATE
-        self._alerted = -1               # index of the last detection announced in the log
+        self._alerted = -1
         self.pill = _header(root, self.accent, f"Man in the middle · inspection relay · this laptop {local_ip()}")
         self.pill.set("Idle", MUTED)
 
@@ -614,9 +586,8 @@ class RelayApp(_QueuedApp):
         self.dhost = tk.StringVar(value="127.0.0.1")
         self.dport = tk.StringVar(value=str(DEFAULT_PORT + 1))
         self.mode = tk.StringVar(value="observe")
-        self.trigger = tk.StringVar(value="5")
         fields = [("Listen port", self.lport, 0, 0, 8), ("Destination IP", self.dhost, 0, 2, 18),
-                  ("Destination port", self.dport, 1, 2, 8), ("Trigger DATA frame #", self.trigger, 1, 0, 8)]
+                  ("Destination port", self.dport, 1, 2, 8)]
         for text, var, r, c, w in fields:
             ttk.Label(g, text=text, style="Label.Card.TLabel").grid(row=r, column=c, sticky="w", padx=(0, 12), pady=4)
             ttk.Entry(g, textvariable=var, style=f"{k}.TEntry", width=w).grid(row=r, column=c + 1, sticky="w", padx=(0, 24))
@@ -631,7 +602,6 @@ class RelayApp(_QueuedApp):
             self.mode_btns.append(rb)
         self.mode_info = ttk.Label(g, text="", style="Muted.Card.TLabel", wraplength=600)
         self.mode_info.grid(row=3, column=1, columnspan=3, sticky="w")
-        self.trigger.trace_add("write", lambda *a: self._mode_changed())
         fake = ttk.Frame(cfg, style="Card.TFrame")
         fake.pack(fill="x", pady=(10, 0))
         ttk.Label(fake, text="Fake recording (forge)", style="Label.Card.TLabel").pack(side="left", padx=(0, 12))
@@ -674,7 +644,8 @@ class RelayApp(_QueuedApp):
         hb = ttk.Frame(hr, style="Card.TFrame")
         hb.pack(side="left", padx=(12, 0), anchor="n")
         ttk.Button(hb, text="▶  Noise", command=self.play_intercepted).pack(fill="x")
-        ttk.Button(hb, text="▶  Decrypted", command=self.play_recovered).pack(fill="x", pady=(8, 0))
+        self.decrypt_btn = ttk.Button(hb, text="▶  Decrypted", command=self.play_recovered, state="disabled")
+        self.decrypt_btn.pack(fill="x", pady=(8, 0))
         ttk.Button(hb, text="■  Stop", command=audio.stop_playback).pack(fill="x", pady=(8, 0))
 
         act = _card(root, "Activity", fill="both", expand=True, pady=(0, 16))
@@ -686,7 +657,7 @@ class RelayApp(_QueuedApp):
         p = filedialog.askopenfilename(filetypes=[("WAV audio", "*.wav")], initialdir="received")
         if p:
             self.fake_path.set(p)
-            self.fake_pcm_recorded = None          # a chosen file overrides any recording
+            self.fake_pcm_recorded = None
 
     def _live_forge(self):
         r = self.relay
@@ -709,12 +680,12 @@ class RelayApp(_QueuedApp):
             self.rec_start = None
             self.fake_rec_btn.configure(text="●  Record")
             secs = len(pcm) / (audio.SAMPLE_RATE * audio.SAMPLE_WIDTH)
-            if self._live_forge():                        # source is transmitting: inject now
+            if self._live_forge():
                 r = self.relay
                 self.post(self._append, self.log, f"[relay] injecting your {secs:.1f}s fake message now…")
                 threading.Thread(target=lambda: r.inject_fake(pcm, audio.SAMPLE_RATE), daemon=True).start()
                 self.fake_timer.configure(text=f"{secs:.1f}s injected", foreground=C["muted"])
-            else:                                         # otherwise stage it for later
+            else:
                 self.fake_pcm_recorded = pcm
                 self.fake_rate_recorded = audio.SAMPLE_RATE
                 self.fake_path.set(f"[recorded {secs:.1f}s from mic]")
@@ -728,11 +699,12 @@ class RelayApp(_QueuedApp):
 
     def _mode_changed(self):
         mode = self.mode.get()
-        text = MODE_INFO.get(mode, "").format(n=self.trigger.get() or "?")
-        self.mode_info.configure(text=text, foreground=C["muted"] if mode == "observe" else WARN)
+        self.mode_info.configure(text=MODE_INFO.get(mode, ""), foreground=C["muted"] if mode == "observe" else WARN)
         state = "normal" if mode == "forge" else "disabled"
         for w in (self.fake_entry, self.fake_btn, self.fake_rec_btn):
             w.configure(state=state)
+        if hasattr(self, "decrypt_btn"):
+            self.decrypt_btn.configure(state="normal" if mode in ("crack", "forge") else "disabled")
 
     def _refresh(self):
         r = self.relay
@@ -749,9 +721,6 @@ class RelayApp(_QueuedApp):
             frames = sum(m.frames for m in items)
             size = sum(len(m.data) for m in items)
             self.tiles["frames"][0].configure(text=f"{frames:,}")
-            # Each row is a network burst, not a message: one voice message arrives
-            # in several bursts when WiFi delivers it in waves. Once cracked, show
-            # how many real messages those bursts actually reassemble into.
             bursts = len(items)
             note = f"{bursts} capture burst" + ("" if bursts == 1 else "s")
             msgs = len(getattr(r, "recovered", []) or [])
@@ -808,10 +777,10 @@ class RelayApp(_QueuedApp):
             self.post(self.pill.set, "Brute-forcing…", WARN)
 
         def work():
-            recovered = r.recover_all()        # always refresh: full length, picks up new messages
+            recovered = r.recover_all()
             if not recovered:
-                return                         # recover_all() already logged why
-            direction, pcm, rate = recovered[-1]   # the most recent complete message
+                return
+            direction, pcm, rate = recovered[-1]
             self.post(self._append, self.log,
                       f"[relay] playing the DECRYPTED real voice ({direction}, "
                       f"{len(pcm) / 2 / rate:.1f}s) - recovered with the cracked PIN {r.cracked_pin}")
@@ -827,18 +796,17 @@ class RelayApp(_QueuedApp):
                 return
             self._alerted = -1
             path = self.fake_path.get()
-            if self.fake_pcm_recorded:                     # a fake was prepared earlier
+            if self.fake_pcm_recorded:
                 fake_pcm, fake_rate = self.fake_pcm_recorded, self.fake_rate_recorded
-            elif path and not path.startswith("["):        # a WAV file was chosen
+            elif path and not path.startswith("["):
                 try:
                     fake_pcm, fake_rate, _, _ = audio.load_wav(path)
                 except Exception as e:
                     messagebox.showerror("Fake recording", f"Cannot load that WAV:\n{e}")
                     return
-            # else: no fake yet - record it live when the source starts transmitting
         try:
             relay = InspectionRelay(int(self.lport.get()), self.dhost.get().strip(),
-                                    int(self.dport.get()), mode, int(self.trigger.get()),
+                                    int(self.dport.get()), mode,
                                     on_log=lambda t: self.post(self._append, self.log, t),
                                     fake_pcm=fake_pcm, fake_rate=fake_rate)
         except ValueError as e:
@@ -847,7 +815,7 @@ class RelayApp(_QueuedApp):
         self.relay, self._last_label = relay, ""
         self.btn.configure(state="disabled")
         self.stop_btn.configure(state="normal")
-        for rb in self.mode_btns:                          # mode is fixed for this run
+        for rb in self.mode_btns:
             rb.configure(state="disabled")
         self.pill.set(f"Listening on :{self.lport.get()}", WARN)
 
@@ -874,7 +842,7 @@ class RelayApp(_QueuedApp):
         self.stop_btn.configure(state="disabled")
         for rb in self.mode_btns:
             rb.configure(state="normal")
-        self._mode_changed()                               # restore the fake-row state for the mode
+        self._mode_changed()
 
 
 

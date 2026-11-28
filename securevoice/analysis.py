@@ -4,7 +4,6 @@ from typing import Callable, Iterable, Optional
 
 
 def pin_candidates(digits: int = 4) -> Iterable[str]:
-    """All numeric PINs of the given length, e.g. '0000'..'9999' for 4 digits."""
     fmt = "%0" + str(digits) + "d"
     for i in range(10 ** digits):
         yield fmt % i
@@ -16,12 +15,6 @@ def brute_force_passphrase(name_i: str, name_r: str, nonce_i: bytes, nonce_r: by
                            candidates: Optional[Iterable[str]] = None,
                            on_progress: Optional[Callable[[int], None]] = None,
                            progress_every: int = 1000) -> dict:
-    """Try each candidate passphrase against a captured handshake proof.
-
-    `on_progress(tries)` is called every `progress_every` guesses so a GUI can
-    show a live count. Returns {success, passphrase, aes_key, tries, secs}. On
-    success the AES-256 session key is recovered, so the attacker can decrypt and
-    forge."""
     from . import protocol as P
     from .keys import PBKDF2_ITERATIONS, proof as make_proof
     iters = PBKDF2_ITERATIONS if iterations is None else iterations

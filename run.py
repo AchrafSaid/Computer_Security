@@ -13,7 +13,6 @@ def main():
     r.add_argument("--dest", default="127.0.0.1")
     r.add_argument("--dest-port", type=int, default=DEFAULT_PORT + 1)
     r.add_argument("--mode", default="observe")
-    r.add_argument("--trigger", type=int, default=5)
     r.add_argument("--fake", default=None, help="WAV file to inject in forge mode")
     a = ap.parse_args()
 
@@ -26,7 +25,7 @@ def main():
         if a.fake:
             from securevoice.audio import load_wav
             fake_pcm, fake_rate, _, _ = load_wav(a.fake)
-        InspectionRelay(a.listen, a.dest, a.dest_port, a.mode, a.trigger,
+        InspectionRelay(a.listen, a.dest, a.dest_port, a.mode,
                         fake_pcm=fake_pcm, fake_rate=fake_rate).serve_once()
     else:
         from securevoice.gui import run_relay

@@ -4,19 +4,17 @@ from typing import Optional, Tuple
 
 SAMPLE_RATE = 16000
 CHANNELS = 1
-SAMPLE_WIDTH = 2  # int16
+SAMPLE_WIDTH = 2
 
 
 class Recorder:
-    """Start/stop microphone recording; returns raw int16 PCM bytes."""
-
     def __init__(self, sample_rate: int = SAMPLE_RATE, channels: int = CHANNELS):
         self.sample_rate, self.channels = sample_rate, channels
         self._chunks = []
         self._stream = None
         self._recording = False
         self._lock = threading.Lock()
-        self.level = 0.0                 # 0..1 loudness of the latest block (for the GUI meter)
+        self.level = 0.0
 
     def _cb(self, indata, frames, t, status):
         block = bytes(indata)
@@ -40,9 +38,6 @@ class Recorder:
         self._stream.start()
 
     def stop(self) -> bytes:
-        """Returns the recording immediately. The audio device is shut down in a
-        background thread: on macOS, stopping a CoreAudio stream can block for a
-        long time (e.g. with Bluetooth headsets), which used to freeze the GUI."""
         with self._lock:
             self._recording = False
             data = b"".join(self._chunks)
@@ -84,6 +79,5 @@ def save_wav(path: str, pcm: bytes, sample_rate: int = SAMPLE_RATE,
 
 
 def load_wav(path: str) -> Tuple[bytes, int, int, int]:
-    """Returns (pcm, sample_rate, channels, sample_width)."""
     with wave.open(path, "rb") as w:
         return w.readframes(w.getnframes()), w.getframerate(), w.getnchannels(), w.getsampwidth()
