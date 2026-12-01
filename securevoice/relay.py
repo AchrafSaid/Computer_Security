@@ -81,6 +81,12 @@ class InspectionRelay:
         self.injections = 0
         self._src_sock = None
         self._dst_sock = None
+        self._src_ip = None
+        self._udp = None
+        self._src_udp_addr = None
+        self.on_udp_audio = lambda direction, pcm: None
+        self._udp_audio = {}
+        self.call_active = False
         self._forge_dst = None
         self._forge_dir_byte = P.DIR_INITIATOR
         self._last_frame_time = {}
@@ -237,8 +243,9 @@ class InspectionRelay:
                     "receiver as the real sender ***")
 
     def recover_all(self) -> list:
-        if not self.intercepted:
-            self.on_log("[relay] nothing captured yet - have a peer send a message first")
+        has_udp = any(self._udp_audio.get(d) for d in self._udp_audio)
+        if not self.intercepted and not has_udp:
+            self.on_log("[relay] nothing captured yet - have a peer send a message or start a call")
             return []
         if not self._cracked and not self._handshake_ready():
             self.on_log("[relay] handshake not captured yet - wait for the peers to connect")
@@ -247,7 +254,7 @@ class InspectionRelay:
         if not key:
             return []
         from .crypto_layers import AESLayer
-        from .peer import K_BEGIN, K_CHUNK, K_END
+        from .peer import K_BEGIN, K_CHUNK, K_END, K_STREAM
         aes = AESLayer(key)
         with self._lock:
             bursts = list(self.intercepted)
@@ -264,6 +271,7 @@ class InspectionRelay:
         for direction, fmap in by_dir.items():
             dir_byte = DIR_OF.get(direction, P.DIR_INITIATOR)
             msg, meta, begin = None, None, 0
+            call, call_begin = bytearray(), None
             for seq in sorted(fmap):
                 try:
                     pt = aes.decrypt(fmap[seq], P.data_nonce(dir_byte, seq),
@@ -280,11 +288,20 @@ class InspectionRelay:
                     rate = int(meta.get("rate", 16000)) if meta else 16000
                     msgs.append((begin, direction, bytes(msg), rate))
                     msg, meta = None, None
+                elif kind == K_STREAM:
+                    if call_begin is None:
+                        call_begin = order.get((direction, seq), seq)
+                    call += body
             if msg:
                 rate = int(meta.get("rate", 16000)) if meta else 16000
                 msgs.append((begin, direction, bytes(msg), rate))
+            if call:
+                msgs.append((call_begin if call_begin is not None else 0, direction, bytes(call), 16000))
         msgs.sort(key=lambda t: t[0])
         out = [(d, pcm, rate) for _, d, pcm, rate in msgs]
+        for direction, buf in self._udp_audio.items():
+            if buf:
+                out.append((f"{direction} call", bytes(buf), 16000))
         if self.capture_dir and out:
             from .audio import save_wav
             import hashlib
@@ -310,6 +327,67 @@ class InspectionRelay:
             save_wav(path, m.as_pcm())
             self.on_log(f"[relay] saved what the middle laptop hears (noise): {path}")
 
+    def _start_udp_relay(self) -> None:
+        try:
+            u = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            u.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            u.bind(("0.0.0.0", self.listen_port))
+            u.settimeout(0.5)
+        except OSError as e:
+            self.on_log(f"[relay] UDP voice relay unavailable: {e}")
+            return
+        self._udp = u
+        self.on_log(f"[relay] UDP voice relay on :{self.listen_port} (forwards and decrypts live calls)")
+        threading.Thread(target=self._udp_relay_loop, daemon=True).start()
+
+    def _udp_relay_loop(self) -> None:
+        u = self._udp
+        dst = self.dest
+        while not self.done.is_set() and self._udp is not None:
+            try:
+                data, addr = u.recvfrom(65536)
+            except socket.timeout:
+                continue
+            except OSError:
+                break
+            if not self.call_active:
+                self.call_active = True
+                self.on_log("[relay] *** a live CALL is in progress - relaying the UDP voice ***")
+            if addr[0] == dst[0] and addr[1] == dst[1]:
+                if self._src_udp_addr:
+                    try:
+                        u.sendto(data, self._src_udp_addr)
+                    except OSError:
+                        pass
+                self._udp_decrypt(data, P.UDP_DIR_RESPONDER, "B->A")
+            else:
+                self._src_udp_addr = addr
+                try:
+                    u.sendto(data, dst)
+                except OSError:
+                    pass
+                self._udp_decrypt(data, P.UDP_DIR_INITIATOR, "A->B")
+
+    def _udp_decrypt(self, data: bytes, direction: int, label: str) -> None:
+        if self.mode not in ("crack", "forge") or len(data) < 8:
+            return
+        key = self.aes_key
+        if key is None:
+            if not self._cracked and not self._crack_failed and self._handshake_ready():
+                threading.Thread(target=self._ensure_cracked, daemon=True).start()
+            return
+        seq = int.from_bytes(data[:8], "big")
+        from .crypto_layers import AESLayer
+        try:
+            pt = AESLayer(key).decrypt(data[8:], P.udp_nonce(direction, seq), P.udp_aad(direction, seq))
+        except Exception:
+            return
+        self._udp_audio.setdefault(label, bytearray()).extend(pt)
+        try:
+            self.on_udp_audio(label, pt)
+        except Exception:
+            pass
+
     def serve_once(self, ready: Optional[threading.Event] = None) -> None:
         srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -322,11 +400,15 @@ class InspectionRelay:
         if ready:
             ready.set()
         a, addr = srv.accept()
+        a.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
         self._src_sock = a
+        self._src_ip = addr[0]
         self.on_log(f"[relay] source connected from {addr[0]}")
         b = socket.create_connection(self.dest)
+        b.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
         self._dst_sock = b
         self.on_log("[relay] connected to destination")
+        self._start_udp_relay()
         if self.capture_dir:
             os.makedirs(self.capture_dir, exist_ok=True)
             path = os.path.join(self.capture_dir, time.strftime("capture_%Y%m%d_%H%M%S.bin"))
@@ -336,6 +418,12 @@ class InspectionRelay:
         t2 = threading.Thread(target=self._pump, args=(b, a, "B->A"), daemon=True)
         t1.start(); t2.start()
         t1.join(); t2.join()
+        u, self._udp = self._udp, None
+        if u:
+            try:
+                u.close()
+            except OSError:
+                pass
         if self._capture:
             self._capture.close()
         srv.close()
@@ -425,7 +513,8 @@ class InspectionRelay:
                     s.shutdown(socket.SHUT_RDWR)
                 except OSError:
                     pass
-        for s in (self._srv, self._src_sock, self._dst_sock):
+        u, self._udp = self._udp, None
+        for s in (self._srv, self._src_sock, self._dst_sock, u):
             if s:
                 try:
                     s.close()

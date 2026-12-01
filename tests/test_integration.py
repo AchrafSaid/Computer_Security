@@ -363,43 +363,6 @@ def test_relay_crack_plays_latest_across_directions():
     assert {pcm for _, pcm, _ in recovered} == {m1, m2, m3}
 
 
-def test_live_call_streams_audio(ids):
-    got = []
-    hs = Harness()
-    src = hs.peer(ids[0], "alice")
-    dst = Peer(ids[1], "bob", on_stream=lambda b: got.append(b))
-    port, t, _ = start_dest(dst)
-    src.connect("127.0.0.1", port); t.join(5)
-    src.start_call()
-    blocks = [bytes([i]) * 1600 for i in range(1, 6)]
-    for b in blocks:
-        src.send_stream_block(b)
-    assert wait_for(lambda: len(got) == len(blocks), 8)
-    assert got == blocks
-    src.stop_call()
-    src.close(); dst.close()
-
-
-def test_live_call_through_relay_crack(ids=None):
-    src = Peer(WEAK_PIN, "alice")
-    got = []
-    dst = Peer(WEAK_PIN, "bob", on_stream=lambda b: got.append(b))
-    dport, t, _ = start_dest(dst)
-    relay = InspectionRelay(0, "127.0.0.1", dport, "crack", capture_dir=None, on_log=lambda s: None)
-    ready = threading.Event()
-    threading.Thread(target=relay.serve_once, args=(ready,), daemon=True).start()
-    ready.wait(5)
-    src.connect("127.0.0.1", relay.listen_port); t.join(5)
-    src.start_call()
-    blocks = [bytes([i]) * 1600 for i in range(1, 6)]
-    for b in blocks:
-        src.send_stream_block(b)
-    assert wait_for(lambda: len(got) == len(blocks), 10)
-    assert got == blocks
-    src.stop_call()
-    src.close(); dst.close()
-
-
 def test_relay_forge_senders_voice():
     import numpy as np
     hs, hd = Harness(), Harness()
@@ -430,4 +393,53 @@ def test_relay_forge_senders_voice():
     assert g.issubset(r | {0})
     assert not any("SECURITY" in l for l in hd.logs)
     assert relay.cracked_pin == WEAK_PIN
+    src.close(); dst.close()
+
+
+def test_udp_call_direct(ids):
+    got = []
+    hs = Harness()
+    src = hs.peer(ids[0], "alice")
+    dst = Peer(ids[1], "bob", on_stream=lambda b: got.append(b))
+    port, t, _ = start_dest(dst)
+    src.connect("127.0.0.1", port); t.join(5)
+    dst.start_call()
+    src.start_call()
+    blocks = [bytes([i]) * 1600 for i in range(1, 6)]
+    for b in blocks:
+        src.send_stream_block(b)
+        time.sleep(0.02)
+    assert wait_for(lambda: len(got) == len(blocks), 8)
+    assert got == blocks
+    src.stop_call(); dst.stop_call()
+    src.close(); dst.close()
+
+
+def test_udp_call_through_relay_mitm():
+    got, udp_heard = [], []
+    src = Peer(WEAK_PIN, "alice")
+    dst = Peer(WEAK_PIN, "bob", on_stream=lambda b: got.append(b))
+    dport, t, _ = start_dest(dst)
+    relay = InspectionRelay(0, "127.0.0.1", dport, "crack", capture_dir=None, on_log=lambda s: None)
+    relay.on_udp_audio = lambda d, pcm: udp_heard.append(pcm)
+    ready = threading.Event()
+    threading.Thread(target=relay.serve_once, args=(ready,), daemon=True).start()
+    ready.wait(5)
+    src.connect("127.0.0.1", relay.listen_port); t.join(5)
+    dst.start_call()
+    src.start_call()
+    src.send_stream_block(b"\x01" * 1600)
+    assert wait_for(lambda: relay._cracked, 8)
+    blocks = [bytes([i]) * 1600 for i in range(2, 7)]
+    for b in blocks:
+        src.send_stream_block(b)
+        time.sleep(0.03)
+    assert wait_for(lambda: len(got) >= len(blocks) + 1, 8)
+    assert wait_for(lambda: len(udp_heard) >= len(blocks), 8)
+    joined = b"".join(udp_heard)
+    for b in blocks:
+        assert b in joined
+    recovered = relay.recover_all()
+    assert any("call" in d for d, p, r in recovered)
+    src.stop_call(); dst.stop_call()
     src.close(); dst.close()

@@ -65,19 +65,23 @@ class Recorder:
 
 
 class StreamPlayer:
-    def __init__(self, sample_rate: int = SAMPLE_RATE, channels: int = CHANNELS):
+    def __init__(self, sample_rate: int = SAMPLE_RATE, channels: int = CHANNELS,
+                 max_delay_ms: int = 250):
         self.sample_rate, self.channels = sample_rate, channels
         self._q: "queue.Queue[bytes]" = queue.Queue()
         self._buf = bytearray()
+        self._max_buf = int(sample_rate * channels * SAMPLE_WIDTH * max_delay_ms / 1000)
         self._stream = None
 
     def _cb(self, outdata, frames, t, status):
         need = len(outdata)
-        while len(self._buf) < need:
+        while True:
             try:
                 self._buf += self._q.get_nowait()
             except queue.Empty:
                 break
+        if len(self._buf) > self._max_buf:
+            del self._buf[:len(self._buf) - self._max_buf]
         if len(self._buf) >= need:
             outdata[:] = self._buf[:need]
             del self._buf[:need]

@@ -10,9 +10,10 @@ from cryptography.exceptions import InvalidTag
 
 from . import keys as K
 
-T_HELLO, T_AUTH, T_DATA, T_BYE = 1, 2, 3, 4
+T_HELLO, T_AUTH, T_DATA, T_BYE, T_UDP = 1, 2, 3, 4, 5
 MAX_FRAME = 4 * 1024 * 1024
 DIR_INITIATOR, DIR_RESPONDER = 0x01, 0x02
+UDP_DIR_INITIATOR, UDP_DIR_RESPONDER = 0x03, 0x04
 
 
 class ProtocolError(Exception):
@@ -29,6 +30,14 @@ def data_nonce(direction: int, seq: int) -> bytes:
 
 def data_aad(direction: int, seq: int) -> bytes:
     return bytes([T_DATA, direction]) + seq.to_bytes(8, "big")
+
+
+def udp_nonce(direction: int, seq: int) -> bytes:
+    return bytes([direction, 0, 0, 0]) + seq.to_bytes(8, "big")
+
+
+def udp_aad(direction: int, seq: int) -> bytes:
+    return bytes([T_UDP, direction]) + seq.to_bytes(8, "big")
 
 
 def _recv_exact(sock: socket.socket, n: int) -> bytes:

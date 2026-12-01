@@ -624,6 +624,8 @@ class RelayApp(_QueuedApp):
         self.relay = None
         self._entropy_cache = (0, 0.0)
         self.recorder = audio.Recorder()
+        self.udp_player = audio.StreamPlayer()
+        self.listening = False
         self.rec_start = None
         self.fake_pcm_recorded = None
         self.fake_rate_recorded = audio.SAMPLE_RATE
@@ -700,6 +702,8 @@ class RelayApp(_QueuedApp):
         ttk.Button(hb, text="▶  Noise", command=self.play_intercepted).pack(fill="x")
         self.decrypt_btn = ttk.Button(hb, text="▶  Decrypted", command=self.play_recovered, state="disabled")
         self.decrypt_btn.pack(fill="x", pady=(8, 0))
+        self.listen_btn = ttk.Button(hb, text="🎧  Listen call", command=self.toggle_listen, state="disabled")
+        self.listen_btn.pack(fill="x", pady=(8, 0))
         ttk.Button(hb, text="■  Stop", command=audio.stop_playback).pack(fill="x", pady=(8, 0))
 
         act = _card(root, "Activity", fill="both", expand=True, pady=(0, 16))
@@ -769,7 +773,9 @@ class RelayApp(_QueuedApp):
         for w in (self.fake_entry, self.fake_btn, self.fake_rec_btn, self.voice_btn):
             w.configure(state=state)
         if hasattr(self, "decrypt_btn"):
-            self.decrypt_btn.configure(state="normal" if mode in ("crack", "forge") else "disabled")
+            st = "normal" if mode in ("crack", "forge") else "disabled"
+            self.decrypt_btn.configure(state=st)
+            self.listen_btn.configure(state=st)
 
     def _refresh(self):
         r = self.relay
@@ -832,6 +838,31 @@ class RelayApp(_QueuedApp):
                   f"[relay] playing intercepted ciphertext as audio ({m.seconds():.1f}s) - "
                   "noise only, the speech cannot be recovered without the session key")
         audio.play(m.as_pcm())
+
+    def toggle_listen(self):
+        r = self.relay
+        if not r:
+            messagebox.showinfo("Listen", "Start the relay first, then a live call can be intercepted.")
+            return
+        if not self.listening:
+            try:
+                self.udp_player.start()
+            except Exception as e:
+                messagebox.showerror("Audio", str(e))
+                return
+            r.on_udp_audio = lambda d, pcm: self.udp_player.feed(pcm)
+            self.listening = True
+            self.listen_btn.configure(text="■  Stop listening")
+            self.post(self._append, self.log, "[relay] listening to the live call (decrypted in real time)…")
+        else:
+            self._stop_listen()
+
+    def _stop_listen(self):
+        self.listening = False
+        if self.relay:
+            self.relay.on_udp_audio = lambda d, pcm: None
+        self.udp_player.stop()
+        self.listen_btn.configure(text="🎧  Listen call")
 
     def play_recovered(self):
         r = self.relay
@@ -903,6 +934,8 @@ class RelayApp(_QueuedApp):
         threading.Thread(target=r.stop, daemon=True).start()
 
     def _relay_stopped(self):
+        if self.listening:
+            self._stop_listen()
         self.btn.configure(state="normal")
         self.stop_btn.configure(state="disabled")
         for rb in self.mode_btns:

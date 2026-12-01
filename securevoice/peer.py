@@ -1,6 +1,5 @@
 import hashlib
 import json
-import queue
 import socket
 import threading
 import time
@@ -47,9 +46,13 @@ class Peer:
         self._next_msg_id = 1
         self._incoming = {}
         self._reader: Optional[threading.Thread] = None
+        self._listen_port: Optional[int] = None
         self._call = False
-        self._call_q: "queue.Queue[bytes]" = queue.Queue()
-        self._call_thread: Optional[threading.Thread] = None
+        self._udp: Optional[socket.socket] = None
+        self._udp_target = None
+        self._udp_seq = 0
+        self._udp_send_dir = P.UDP_DIR_INITIATOR
+        self._udp_recv_dir = P.UDP_DIR_RESPONDER
 
     def listen_and_accept(self, port: int = DEFAULT_PORT, host: str = "0.0.0.0",
                           timeout: Optional[float] = None,
@@ -60,6 +63,7 @@ class Peer:
         srv.listen(1)
         srv.settimeout(timeout)
         self._listener = srv
+        self._listen_port = srv.getsockname()[1]
         self.on_log(f"Listening on {host}:{srv.getsockname()[1]} ...")
         if ready:
             ready.set()
@@ -69,12 +73,14 @@ class Peer:
             srv.close()
             self._listener = None
         conn.settimeout(None)
+        conn.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
         self.on_log(f"Connection from {addr[0]}:{addr[1]}")
         self._start(P.handshake_responder(conn, self.passphrase, self.name))
 
     def connect(self, host: str, port: int = DEFAULT_PORT, timeout: float = 10.0) -> None:
         sock = socket.create_connection((host, port), timeout=timeout)
         sock.settimeout(None)
+        sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
         self.on_log(f"Connected to {host}:{port}")
         self._start(P.handshake_initiator(sock, self.passphrase, self.name))
 
@@ -109,33 +115,65 @@ class Peer:
         self._require().send(bytes([K_TEXT]) + text.encode())
 
     def start_call(self) -> None:
-        self._require()
+        ch = self._require()
         if self._call:
             return
+        self._udp_seq = 0
+        role = ch.send_dir
+        self._udp_send_dir = P.UDP_DIR_INITIATOR if role == P.DIR_INITIATOR else P.UDP_DIR_RESPONDER
+        self._udp_recv_dir = P.UDP_DIR_RESPONDER if role == P.DIR_INITIATOR else P.UDP_DIR_INITIATOR
+        u = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        if role == P.DIR_INITIATOR:
+            u.bind(("0.0.0.0", 0))
+            self._udp_target = ch.sock.getpeername()
+        else:
+            u.bind(("0.0.0.0", self._listen_port or 0))
+            self._udp_target = None
+        self._udp = u
         self._call = True
-        self._call_q = queue.Queue()
-
-        def sender():
-            while self._call:
-                try:
-                    block = self._call_q.get(timeout=0.2)
-                except queue.Empty:
-                    continue
-                try:
-                    self.channel.send(bytes([K_STREAM]) + block)
-                except Exception:
-                    break
-        self._call_thread = threading.Thread(target=sender, daemon=True)
-        self._call_thread.start()
-        self.on_log("Live call started (streaming voice)")
+        threading.Thread(target=self._udp_recv_loop, daemon=True).start()
+        self.on_log("Live call started (real-time UDP audio)")
 
     def send_stream_block(self, block: bytes) -> None:
-        if self._call:
-            self._call_q.put(block)
+        if not self._call or self._udp is None or self._udp_target is None:
+            return
+        seq = self._udp_seq
+        self._udp_seq += 1
+        try:
+            ct = self.channel.cipher.encrypt(block, P.udp_nonce(self._udp_send_dir, seq),
+                                             P.udp_aad(self._udp_send_dir, seq))
+            self._udp.sendto(seq.to_bytes(8, "big") + ct, self._udp_target)
+        except Exception:
+            pass
+
+    def _udp_recv_loop(self) -> None:
+        u = self._udp
+        while self._call and u is not None:
+            try:
+                data, addr = u.recvfrom(65536)
+            except OSError:
+                break
+            if self._udp_target is None:
+                self._udp_target = addr
+            if len(data) < 8:
+                continue
+            seq = int.from_bytes(data[:8], "big")
+            try:
+                pt = self.channel.cipher.decrypt(data[8:], P.udp_nonce(self._udp_recv_dir, seq),
+                                                 P.udp_aad(self._udp_recv_dir, seq))
+            except Exception:
+                continue
+            self.on_stream(pt)
 
     def stop_call(self) -> None:
         if self._call:
             self._call = False
+            u, self._udp = self._udp, None
+            if u is not None:
+                try:
+                    u.close()
+                except OSError:
+                    pass
             self.on_log("Live call ended")
 
     def _require(self) -> P.SecureChannel:
