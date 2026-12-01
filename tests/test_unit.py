@@ -136,3 +136,16 @@ def test_parse_frames_partial():
     buf += raw[10:]
     assert [p for _, p, _ in P.parse_frames(buf)] == [bytes([1] * 3), bytes([2] * 3)]
     a.close(); b.close()
+
+
+def test_splice_voice_rearranges_sender_audio():
+    from securevoice.analysis import splice_voice
+    import numpy as np
+    seg = lambda v, n: np.full(n, v, dtype="<i2")
+    sil = seg(0, 3200)
+    a = np.concatenate([seg(1000, 4800), sil, seg(2000, 4800), sil, seg(3000, 4800)])
+    out = splice_voice(a.astype("<i2").tobytes(), 16000)
+    o = np.frombuffer(out, dtype="<i2")
+    assert o[np.argmax(o != 0)] == 3000
+    assert {1000, 2000, 3000}.issubset(set(o.tolist()))
+    assert set(o.tolist()).issubset({0, 1000, 2000, 3000})

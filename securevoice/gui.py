@@ -315,6 +315,8 @@ class PeerApp(_QueuedApp):
         self.accent = ACCENTS["peer"]
         self.peer = None
         self.recorder = audio.Recorder()
+        self.player = audio.StreamPlayer()
+        self.in_call = False
         self.rec_start = None
         self.received = []
         os.makedirs("received", exist_ok=True)
@@ -389,6 +391,8 @@ class PeerApp(_QueuedApp):
         self.rec_btn = ttk.Button(vr, text="●  Record", style=f"{k}.Accent.TButton", width=14,
                                   command=self.toggle_record, state="disabled")
         self.rec_btn.pack(side="left")
+        self.call_btn = ttk.Button(vr, text="📞  Call", width=12, command=self.toggle_call, state="disabled")
+        self.call_btn.pack(side="left", padx=(8, 0))
         self.timer = ttk.Label(vr, text="00:00", style="Timer.Card.TLabel")
         self.timer.pack(side="left", padx=(16, 12))
         self.meter = LevelMeter(vr, self.accent)
@@ -456,7 +460,8 @@ class PeerApp(_QueuedApp):
                          on_voice=lambda m: self.post(self._on_voice, m),
                          on_text=lambda s, t: self.logmsg(f"{s}: {t}"),
                          on_log=self.logmsg,
-                         on_closed=lambda e: self.post(self._on_closed, e))
+                         on_closed=lambda e: self.post(self._on_closed, e),
+                         on_stream=lambda b: self.player.feed(b))
         self.start_btn.configure(state="disabled")
         role, host = self.role.get(), self.host.get().strip()
         self.pill.set("Waiting for peer…" if role == "listen" else "Connecting…", WARN)
@@ -477,18 +482,65 @@ class PeerApp(_QueuedApp):
         self.pill.set(f"Secure · {self.peer.channel.peer_name}", GOOD)
         self._set_chips(self.peer.channel.layer_keys)
         self.rec_btn.configure(state="normal")
+        self.call_btn.configure(state="normal")
         self.file_btn.configure(state="normal")
 
     def _on_closed(self, err):
         self.pill.set("Connection failed" if err else "Disconnected", BAD if err else MUTED)
         self._set_chips(None)
+        if self.in_call:
+            self._end_call()
         if self.rec_start is not None:
             self.recorder.stop()
             self.rec_start = None
             self.rec_btn.configure(text="●  Record", style=f"{self.k}.Accent.TButton")
         self.rec_btn.configure(state="disabled")
+        self.call_btn.configure(state="disabled")
         self.file_btn.configure(state="disabled")
         self.start_btn.configure(state="normal")
+
+    def toggle_call(self):
+        if not self.in_call:
+            if self.rec_start is not None:
+                messagebox.showerror("Call", "Finish the current recording first.")
+                return
+            try:
+                self.player.start()
+                self.peer.start_call()
+                self.recorder.start(on_block=self.peer.send_stream_block)
+            except Exception as e:
+                messagebox.showerror("Microphone", str(e))
+                self._end_call()
+                return
+            self.in_call = True
+            self.call_btn.configure(text="■  End call", style=f"{self.k}.Danger.TButton")
+            self.rec_btn.configure(state="disabled")
+            self.file_btn.configure(state="disabled")
+            self.pill.set(f"On call · {self.peer.channel.peer_name}", GOOD)
+            self._call_tick()
+        else:
+            self._end_call()
+
+    def _end_call(self):
+        self.in_call = False
+        try:
+            self.recorder.stop()
+        except Exception:
+            pass
+        if self.peer:
+            self.peer.stop_call()
+        self.player.stop()
+        self.meter.set(0)
+        self.call_btn.configure(text="📞  Call", style="TButton")
+        if self.peer and self.peer.channel:
+            self.rec_btn.configure(state="normal")
+            self.file_btn.configure(state="normal")
+            self.pill.set(f"Secure · {self.peer.channel.peer_name}", GOOD)
+
+    def _call_tick(self):
+        if self.in_call:
+            self.meter.set(self.recorder.level)
+            self.root.after(80, self._call_tick)
 
     def toggle_record(self):
         if self.rec_start is None:
@@ -614,6 +666,8 @@ class RelayApp(_QueuedApp):
         self.fake_timer.pack(side="left", padx=(8, 0))
         self.fake_btn = ttk.Button(fake, text="Browse…", command=self._browse_fake)
         self.fake_btn.pack(side="left", padx=(8, 0))
+        self.voice_btn = ttk.Button(fake, text="Forge in sender's voice", command=self.forge_senders_voice)
+        self.voice_btn.pack(side="left", padx=(8, 0))
         foot = ttk.Frame(cfg, style="Card.TFrame")
         foot.pack(fill="x", pady=(12, 0))
         self.btn = ttk.Button(foot, text="Start relay", style=f"{k}.Accent.TButton", command=self.start)
@@ -664,6 +718,17 @@ class RelayApp(_QueuedApp):
         return bool(r and self.mode.get() == "forge"
                     and getattr(r, "source_transmitting", False))
 
+    def forge_senders_voice(self):
+        r = self.relay
+        if not r or self.mode.get() != "forge":
+            return
+        if not getattr(r, "source_transmitting", False):
+            messagebox.showinfo("Forge", "Wait until the source is transmitting (a message is being "
+                                "intercepted), then click this to inject it back in the sender's own voice.")
+            return
+        self.post(self._append, self.log, "[relay] forging a fake in the sender's own voice…")
+        threading.Thread(target=r.inject_in_senders_voice, daemon=True).start()
+
     def toggle_fake_record(self):
         if self.rec_start is None:
             try:
@@ -701,7 +766,7 @@ class RelayApp(_QueuedApp):
         mode = self.mode.get()
         self.mode_info.configure(text=MODE_INFO.get(mode, ""), foreground=C["muted"] if mode == "observe" else WARN)
         state = "normal" if mode == "forge" else "disabled"
-        for w in (self.fake_entry, self.fake_btn, self.fake_rec_btn):
+        for w in (self.fake_entry, self.fake_btn, self.fake_rec_btn, self.voice_btn):
             w.configure(state=state)
         if hasattr(self, "decrypt_btn"):
             self.decrypt_btn.configure(state="normal" if mode in ("crack", "forge") else "disabled")

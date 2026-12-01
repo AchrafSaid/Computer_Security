@@ -361,3 +361,73 @@ def test_relay_crack_plays_latest_across_directions():
     recovered = relay.recover_all()
     assert recovered[-1][1] == m3, "decrypt returned a previous voice, not the latest"
     assert {pcm for _, pcm, _ in recovered} == {m1, m2, m3}
+
+
+def test_live_call_streams_audio(ids):
+    got = []
+    hs = Harness()
+    src = hs.peer(ids[0], "alice")
+    dst = Peer(ids[1], "bob", on_stream=lambda b: got.append(b))
+    port, t, _ = start_dest(dst)
+    src.connect("127.0.0.1", port); t.join(5)
+    src.start_call()
+    blocks = [bytes([i]) * 1600 for i in range(1, 6)]
+    for b in blocks:
+        src.send_stream_block(b)
+    assert wait_for(lambda: len(got) == len(blocks), 8)
+    assert got == blocks
+    src.stop_call()
+    src.close(); dst.close()
+
+
+def test_live_call_through_relay_crack(ids=None):
+    src = Peer(WEAK_PIN, "alice")
+    got = []
+    dst = Peer(WEAK_PIN, "bob", on_stream=lambda b: got.append(b))
+    dport, t, _ = start_dest(dst)
+    relay = InspectionRelay(0, "127.0.0.1", dport, "crack", capture_dir=None, on_log=lambda s: None)
+    ready = threading.Event()
+    threading.Thread(target=relay.serve_once, args=(ready,), daemon=True).start()
+    ready.wait(5)
+    src.connect("127.0.0.1", relay.listen_port); t.join(5)
+    src.start_call()
+    blocks = [bytes([i]) * 1600 for i in range(1, 6)]
+    for b in blocks:
+        src.send_stream_block(b)
+    assert wait_for(lambda: len(got) == len(blocks), 10)
+    assert got == blocks
+    src.stop_call()
+    src.close(); dst.close()
+
+
+def test_relay_forge_senders_voice():
+    import numpy as np
+    hs, hd = Harness(), Harness()
+    src, dst = hs.peer(WEAK_PIN, "alice"), hd.peer(WEAK_PIN, "bob")
+    dport, t, _ = start_dest(dst)
+    relay = InspectionRelay(0, "127.0.0.1", dport, "forge", capture_dir=None, on_log=lambda s: None)
+    ready = threading.Event()
+    threading.Thread(target=relay.serve_once, args=(ready,), daemon=True).start()
+    ready.wait(5)
+    src.connect("127.0.0.1", relay.listen_port); t.join(5)
+    silence = b"\x00\x00" * 3200
+    real = tone(0.4, 400) + silence + tone(0.4, 700) + silence + tone(0.4, 1000)
+
+    def snd():
+        try:
+            src.send_voice(real, RATE)
+        except OSError:
+            pass
+    threading.Thread(target=snd, daemon=True).start()
+    assert wait_for(lambda: relay.source_transmitting, 8)
+    assert wait_for(lambda: sum(len(m.data) for m in relay.intercepted) > 40000, 10)
+    assert relay.inject_in_senders_voice()
+    assert wait_for(lambda: hd.voices, 8)
+    got = hd.voices[0].pcm
+    assert got and got != real
+    g = set(np.frombuffer(got, dtype="<i2").tolist())
+    r = set(np.frombuffer(real, dtype="<i2").tolist())
+    assert g.issubset(r | {0})
+    assert not any("SECURITY" in l for l in hd.logs)
+    assert relay.cracked_pin == WEAK_PIN
+    src.close(); dst.close()

