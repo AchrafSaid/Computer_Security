@@ -14,11 +14,14 @@ from .keys import passphrase_warning
 from .peer import DEFAULT_PORT, Peer, VoiceMessage
 from .relay import MODES, InspectionRelay, shannon_entropy
 
-C = {"bg": "#0e0f13", "card": "#15161b", "field": "#1d1f25", "button": "#24262d",
-     "hover": "#2d3038", "border": "#26272d", "fg": "#ececef", "secondary": "#a3a6af",
-     "muted": "#7f838d", "faint": "#5c606a", "ink": "#0b0d11"}
-ACCENT = "#3cc9b5"
-GOOD, BAD, WARN, MUTED = "#4cc38a", "#e5484d", "#e5a33b", C["muted"]
+# Two-tone app shell: a dark navigation rail + a light content area, violet accent.
+C = {"bg": "#f4f5f8", "panel": "#ffffff", "card": "#ffffff", "field": "#eef0f5",
+     "button": "#e9ebf1", "hover": "#dfe2ea", "track": "#d9dce4", "border": "#e4e6ef",
+     "fg": "#1b1e28", "secondary": "#5a6072", "muted": "#8b91a1", "faint": "#b9bdc9",
+     "ink": "#ffffff", "rail": "#171a23", "rail2": "#1f2330", "rail_br": "#2b3040",
+     "rail_fg": "#eaecf3", "rail_mut": "#8b90a3"}
+ACCENT = "#7c5cff"
+GOOD, BAD, WARN, MUTED = "#16a34a", "#e5484d", "#f59e0b", C["muted"]
 ACCENTS = {"peer": ACCENT, "relay": ACCENT, "lab": ACCENT}
 MAC = sys.platform == "darwin"
 WIN = sys.platform == "win32"
@@ -45,61 +48,47 @@ def apply_theme(root) -> None:
     fam = tkfont.nametofont("TkDefaultFont").actual("family")
     base = 12 if MAC else 10
     F.update(base=(fam, base), small=(fam, base - 1), bold=(fam, base, "bold"),
-             section=(fam, base), title=(fam, base + 5),
-             value=(fam, base + 8), mono=MONO, mono_small=(MONO[0], MONO[1] - 1),
-             timer=(MONO[0], base + 8))
+             section=(fam, base, "bold"), nav=(fam, base), head=(fam, base + 7, "bold"),
+             brand=(fam, base + 4, "bold"), value=(fam, base + 7, "bold"),
+             timer=(MONO[0], base + 7), mono=MONO, mono_small=(MONO[0], MONO[1] - 1))
     st = ttk.Style(root)
     st.theme_use("clam")
     root.configure(bg=C["bg"])
+    tint = _mix(ACCENT, "#ffffff", 0.80)
     st.configure(".", background=C["bg"], foreground=C["fg"], fieldbackground=C["field"],
                  bordercolor=C["border"], lightcolor=C["field"], darkcolor=C["field"],
-                 troughcolor=C["field"], focuscolor=C["hover"], selectbackground=C["hover"],
-                 selectforeground=C["fg"], insertcolor=C["fg"], arrowcolor=C["muted"], font=F["base"])
+                 troughcolor=C["field"], focuscolor=C["hover"], selectbackground=tint,
+                 selectforeground=C["fg"], insertcolor=ACCENT, arrowcolor=C["secondary"], font=F["base"])
     st.configure("TFrame", background=C["bg"])
-    st.configure("Card.TFrame", background=C["card"])
-    st.configure("TLabel", background=C["bg"])
-    st.configure("Title.TLabel", font=F["title"])
-    st.configure("Sub.TLabel", foreground=C["secondary"], font=F["small"])
-    st.configure("Card.TLabel", background=C["card"])
-    st.configure("Label.Card.TLabel", background=C["card"], foreground=C["secondary"], font=F["small"])
-    st.configure("Muted.Card.TLabel", background=C["card"], foreground=C["muted"], font=F["small"])
-    st.configure("Section.Card.TLabel", background=C["card"], foreground=C["fg"], font=F["section"])
-    st.configure("Value.Card.TLabel", background=C["card"], font=F["value"])
-    st.configure("Timer.Card.TLabel", background=C["card"], font=F["timer"])
+    st.configure("Panel.TFrame", background=C["panel"])
+    st.configure("TLabel", background=C["bg"], foreground=C["fg"])
+    st.configure("Dim.TLabel", background=C["bg"], foreground=C["muted"], font=F["small"])
+    st.configure("Panel.TLabel", background=C["panel"], foreground=C["fg"])
+    st.configure("PanelLabel.TLabel", background=C["panel"], foreground=C["secondary"], font=F["small"])
+    st.configure("PanelMuted.TLabel", background=C["panel"], foreground=C["muted"], font=F["small"])
+    st.configure("PanelSection.TLabel", background=C["panel"], foreground=C["fg"], font=F["section"])
+    st.configure("PanelValue.TLabel", background=C["panel"], foreground=C["fg"], font=F["value"])
+    st.configure("PanelTimer.TLabel", background=C["panel"], foreground=C["fg"], font=F["timer"])
     flat = dict(bordercolor=C["border"], lightcolor=C["button"], darkcolor=C["button"], relief="flat")
-    st.configure("TButton", background=C["button"], padding=(16, 4), **flat)
+    st.configure("TButton", background=C["button"], foreground=C["fg"], padding=(14, 6), **flat)
     st.map("TButton", background=[("disabled", C["field"]), ("pressed", C["hover"]), ("active", C["hover"])],
            foreground=[("disabled", C["faint"])], lightcolor=[("active", C["hover"])],
            darkcolor=[("active", C["hover"])])
-    st.configure("TEntry", padding=4, lightcolor=C["field"], darkcolor=C["field"])
-    st.map("TEntry", fieldbackground=[("disabled", C["card"])], foreground=[("disabled", C["faint"])],
+    st.configure("TEntry", padding=6, fieldbackground=C["field"], lightcolor=C["field"], darkcolor=C["field"])
+    st.map("TEntry", fieldbackground=[("disabled", C["panel"])], foreground=[("disabled", C["faint"])],
            bordercolor=[("disabled", C["border"])])
-    st.configure("TCombobox", background=C["button"], padding=4, lightcolor=C["field"], darkcolor=C["field"])
-    st.map("TCombobox", fieldbackground=[("readonly", C["field"])], foreground=[("readonly", C["fg"])],
-           selectbackground=[("readonly", C["field"])], selectforeground=[("readonly", C["fg"])],
-           background=[("active", C["hover"])])
     st.configure("Vertical.TScrollbar", background=C["button"], troughcolor=C["field"],
                  bordercolor=C["field"], lightcolor=C["button"], darkcolor=C["button"],
                  arrowcolor=C["muted"], relief="flat", gripcount=0)
     st.map("Vertical.TScrollbar", background=[("active", C["hover"])])
-    rows = tkfont.Font(font=F["base"]).metrics("linespace")
-    st.configure("Treeview", background=C["field"], fieldbackground=C["field"], borderwidth=0,
-                 rowheight=int(rows * 1.55), lightcolor=C["field"], darkcolor=C["field"])
-    st.configure("Treeview.Heading", background=C["card"], foreground=C["secondary"], relief="flat",
-                 padding=(8, 4), font=F["small"], lightcolor=C["card"], darkcolor=C["card"])
-    st.map("Treeview", background=[("selected", C["hover"])])
-    st.map("Treeview.Heading", background=[("active", C["card"])])
     for opt, val in (("*Listbox.background", C["field"]), ("*Listbox.foreground", C["fg"]),
-                     ("*Listbox.selectBackground", C["hover"]), ("*Listbox.selectForeground", C["fg"]),
+                     ("*Listbox.selectBackground", tint), ("*Listbox.selectForeground", C["fg"]),
                      ("*Listbox.relief", "flat"), ("*Listbox.borderWidth", 0),
                      ("*Listbox.highlightThickness", 0), ("*Listbox.activeStyle", "none"),
                      ("*Text.background", C["field"]), ("*Text.foreground", C["fg"]),
                      ("*Text.insertBackground", C["fg"]), ("*Text.relief", "flat"),
                      ("*Text.borderWidth", 0), ("*Text.highlightThickness", 0),
-                     ("*Text.selectBackground", C["hover"]), ("*Toplevel.background", C["bg"]),
-                     ("*TCombobox*Listbox.background", C["field"]),
-                     ("*TCombobox*Listbox.foreground", C["fg"]),
-                     ("*TCombobox*Listbox.selectBackground", C["hover"])):
+                     ("*Text.selectBackground", tint), ("*Toplevel.background", C["bg"])):
         root.option_add(opt, val)
 
 
@@ -108,27 +97,30 @@ def _accent_styles(root, key: str) -> str:
     st = ttk.Style(root)
     k = key.capitalize()
     for name, colour in ((f"{k}.Accent.TButton", acc), (f"{k}.Danger.TButton", BAD)):
-        st.configure(name, background=colour, foreground=C["ink"], font=F["base"], padding=(20, 6),
-                     bordercolor=colour, lightcolor=colour, darkcolor=colour)
-        hi = _mix(colour, "#ffffff", 0.18)
-        st.map(name, background=[("disabled", C["field"]), ("pressed", _mix(colour, "#000000", 0.15)),
+        st.configure(name, background=colour, foreground="#ffffff", font=F["bold"], padding=(18, 7),
+                     relief="flat", borderwidth=0, bordercolor=colour, lightcolor=colour, darkcolor=colour,
+                     focuscolor=colour)
+        hi = _mix(colour, "#ffffff", 0.14)
+        st.map(name, background=[("disabled", C["field"]), ("pressed", _mix(colour, "#000000", 0.12)),
                                  ("active", hi)],
                foreground=[("disabled", C["faint"])],
                bordercolor=[("disabled", C["border"]), ("active", hi)],
                lightcolor=[("disabled", C["field"]), ("active", hi)],
                darkcolor=[("disabled", C["field"]), ("active", hi)])
-    sel = C["hover"]
-    st.configure(f"{k}.Seg.Toolbutton", background=C["field"], foreground=C["secondary"], padding=(16, 4),
-                 anchor="center", bordercolor=C["border"], lightcolor=C["field"], darkcolor=C["field"])
-    st.map(f"{k}.Seg.Toolbutton", background=[("selected", sel), ("active", C["button"])],
-           foreground=[("selected", C["fg"])], bordercolor=[("selected", _mix(C["fg"], C["card"], 0.75))],
-           lightcolor=[("selected", sel)], darkcolor=[("selected", sel)])
-    st.configure(f"{k}.TEntry")
+    st.configure(f"{k}.Seg.Toolbutton", background=C["field"], foreground=C["secondary"], padding=(14, 6),
+                 anchor="center", relief="flat", borderwidth=0, bordercolor=C["border"],
+                 lightcolor=C["field"], darkcolor=C["field"])
+    st.map(f"{k}.Seg.Toolbutton", background=[("selected", acc), ("active", C["hover"])],
+           foreground=[("selected", "#ffffff")], bordercolor=[("selected", acc)],
+           lightcolor=[("selected", acc)], darkcolor=[("selected", acc)])
+    st.configure(f"{k}.TEntry", fieldbackground=C["field"], padding=6, bordercolor=C["border"],
+                 lightcolor=C["field"], darkcolor=C["field"])
     st.map(f"{k}.TEntry", bordercolor=[("focus", acc), ("disabled", C["border"])],
-           fieldbackground=[("disabled", C["card"])], foreground=[("disabled", C["faint"])])
-    st.configure(f"{k}.TCheckbutton", background=C["card"], foreground=C["secondary"], font=F["small"],
+           lightcolor=[("focus", acc)], darkcolor=[("focus", acc)],
+           fieldbackground=[("disabled", C["panel"])], foreground=[("disabled", C["faint"])])
+    st.configure(f"{k}.TCheckbutton", background=C["panel"], foreground=C["secondary"], font=F["small"],
                  indicatorcolor=C["field"], indicatorbackground=C["field"])
-    st.map(f"{k}.TCheckbutton", indicatorcolor=[("selected", C["secondary"])], background=[("active", C["card"])])
+    st.map(f"{k}.TCheckbutton", indicatorcolor=[("selected", acc)], background=[("active", C["panel"])])
     return k
 
 
@@ -150,26 +142,30 @@ def _round_rect(cv, x1, y1, x2, y2, r, **kw):
     return cv.create_polygon(pts, smooth=True, **kw)
 
 
-class Pill(tk.Canvas):
-    def __init__(self, master, bg=C["bg"]):
-        self.font = tkfont.Font(font=F["small"])
-        h = self.font.metrics("linespace") + 8
-        super().__init__(master, height=h, width=40, bg=bg, highlightthickness=0, bd=0)
-        self.h = h
+class SideStatus(tk.Frame):
+    """Live connection status shown in the sidebar; keeps the .set(text, colour) API."""
+
+    def __init__(self, master):
+        super().__init__(master, bg=C["rail2"], highlightthickness=1,
+                         highlightbackground=C["rail_br"], bd=0)
+        self.dot = tk.Canvas(self, width=12, height=12, bg=C["rail2"], highlightthickness=0, bd=0)
+        self.dot.pack(side="left", padx=(13, 9), pady=13)
+        self._oval = self.dot.create_oval(1, 1, 11, 11, fill=MUTED, outline="")
+        self.lbl = tk.Label(self, text="Idle", bg=C["rail2"], fg=C["rail_fg"], font=F["bold"],
+                            anchor="w", justify="left", wraplength=150)
+        self.lbl.pack(side="left", fill="x", expand=True, pady=13, padx=(0, 12))
 
     def set(self, text: str, colour: str) -> None:
-        self.delete("all")
-        h = self.h
-        self.configure(width=self.font.measure(text) + 20)
-        self.create_oval(2, h / 2 - 4, 10, h / 2 + 4, fill=colour, outline="")
-        self.create_text(18, h / 2, text=text, anchor="w", fill=C["fg"], font=self.font)
+        self.dot.itemconfigure(self._oval, fill=colour)
+        self.lbl.configure(text=text, fg=C["rail_mut"] if colour == MUTED else C["rail_fg"])
 
 
 class LevelMeter(tk.Canvas):
     PATTERN = (0.36, 0.73, 1.0, 0.64, 0.27, 0.5, 0.86, 0.45)
 
-    def __init__(self, master, accent, bars=24, height=20):
-        super().__init__(master, width=bars * 6, height=height, bg=C["card"], highlightthickness=0, bd=0)
+    def __init__(self, master, accent, bg=None, bars=24, height=20):
+        bg = bg or C["panel"]
+        super().__init__(master, width=bars * 6, height=height, bg=bg, highlightthickness=0, bd=0)
         self.bars, self.h, self.accent = bars, height, accent
         self.set(0)
 
@@ -181,51 +177,116 @@ class LevelMeter(tk.Canvas):
             hgt = max(4, self.PATTERN[i % len(self.PATTERN)] * self.h)
             x, y = i * 6 + 1.5, self.h / 2
             self.create_line(x, y - hgt / 2, x, y + hgt / 2, width=3, capstyle="round",
-                             fill=colour if i < lit else C["button"])
+                             fill=colour if i < lit else C["track"])
 
 
-def _logo(master, accent):
-    cv = tk.Canvas(master, width=36, height=36, bg=C["bg"], highlightthickness=0, bd=0)
-    _round_rect(cv, 0, 0, 36, 36, 10, fill=accent, outline="")
-    for x, hgt in ((8, 8), (13, 16), (18, 20), (23, 12), (28, 6)):
-        cv.create_line(x, 18 - hgt / 2, x, 18 + hgt / 2, fill=C["ink"], width=3, capstyle="round")
+def _logo(master, bg):
+    cv = tk.Canvas(master, width=34, height=34, bg=bg, highlightthickness=0, bd=0)
+    _round_rect(cv, 0, 0, 34, 34, 9, fill=ACCENT, outline="")
+    cv.create_line(9, 25, 9, 10, 17, 19, 25, 10, 25, 25, fill="#ffffff", width=2,
+                   joinstyle="round", capstyle="round")
     return cv
 
 
-def _header(master, accent, subtitle):
-    h = ttk.Frame(master, padding=(16, 12, 16, 12))
-    h.pack(fill="x")
-    _logo(h, accent).pack(side="left")
-    t = ttk.Frame(h, padding=(12, 0, 0, 0))
-    t.pack(side="left")
-    ttk.Label(t, text="Mimic", style="Title.TLabel").pack(anchor="w")
-    ttk.Label(t, text=subtitle, style="Sub.TLabel").pack(anchor="w")
-    pill = Pill(h)
-    pill.pack(side="right")
-    return pill
-
-
-def _card(master, title, fill="x", expand=False, pady=(0, 12), padding=(16, 12, 16, 12), padx=16):
-    outer = tk.Frame(master, bg=C["card"], highlightthickness=1, highlightbackground=C["border"],
+def _panel(master, title=None, fill="x", expand=False, pady=(0, 14), pad=(18, 16), side="top"):
+    outer = tk.Frame(master, bg=C["panel"], highlightthickness=1, highlightbackground=C["border"],
                      highlightcolor=C["border"], bd=0)
-    outer.pack(fill=fill, expand=expand, padx=padx, pady=pady)
-    inner = ttk.Frame(outer, style="Card.TFrame", padding=padding)
+    outer.pack(side=side, fill=fill, expand=expand, pady=pady)
+    inner = ttk.Frame(outer, style="Panel.TFrame", padding=pad)
     inner.pack(fill="both", expand=True)
     if title:
-        ttk.Label(inner, text=title, style="Section.Card.TLabel").pack(anchor="w", pady=(0, 8))
+        ttk.Label(inner, text=title, style="PanelSection.TLabel").pack(anchor="w", pady=(0, 10))
     return inner
 
 
-def _tile(master, title, accent):
-    f = tk.Frame(master, bg=C["card"], highlightthickness=1, highlightbackground=C["border"], bd=0)
-    inner = ttk.Frame(f, style="Card.TFrame", padding=(16, 12))
-    inner.pack(fill="both", expand=True)
-    ttk.Label(inner, text=title, style="Label.Card.TLabel").pack(anchor="w")
-    val = ttk.Label(inner, text="-", style="Value.Card.TLabel")
-    val.pack(anchor="w", pady=(4, 0))
-    note = ttk.Label(inner, text="", style="Muted.Card.TLabel")
+def _side_stat(parent, title):
+    f = tk.Frame(parent, bg=C["rail2"], highlightthickness=1, highlightbackground=C["rail_br"], bd=0)
+    f.pack(fill="x", pady=(0, 8))
+    inner = tk.Frame(f, bg=C["rail2"])
+    inner.pack(fill="x", padx=13, pady=10)
+    tk.Label(inner, text=title, bg=C["rail2"], fg=C["rail_mut"], font=F["small"]).pack(anchor="w")
+    val = tk.Label(inner, text="—", bg=C["rail2"], fg=C["rail_fg"], font=F["value"])
+    val.pack(anchor="w")
+    note = tk.Label(inner, text="", bg=C["rail2"], fg=C["rail_mut"], font=F["small"])
     note.pack(anchor="w")
-    return f, val, note
+    return val, note
+
+
+class Shell:
+    """Sidebar app-shell: a dark nav rail (brand, live status, section nav) + a light
+    content area with a header, switchable views and a persistent activity log."""
+
+    def __init__(self, app, root, subtitle):
+        self.app = app
+        self.views, self.nav_btns, self._titles = {}, {}, {}
+        self.active = None
+        root.configure(bg=C["bg"])
+        root.minsize(880, 580)
+
+        rail = tk.Frame(root, bg=C["rail"], width=238)
+        rail.pack(side="left", fill="y")
+        rail.pack_propagate(False)
+        self.rail = rail
+        brand = tk.Frame(rail, bg=C["rail"])
+        brand.pack(fill="x", padx=18, pady=(20, 16))
+        _logo(brand, C["rail"]).pack(side="left")
+        bt = tk.Frame(brand, bg=C["rail"])
+        bt.pack(side="left", padx=(11, 0))
+        tk.Label(bt, text="Mimic", bg=C["rail"], fg=C["rail_fg"], font=F["brand"]).pack(anchor="w")
+        tk.Label(bt, text=subtitle, bg=C["rail"], fg=C["rail_mut"], font=F["small"]).pack(anchor="w")
+        self.status = SideStatus(rail)
+        self.status.pack(fill="x", padx=14, pady=(0, 18))
+        self.nav_wrap = tk.Frame(rail, bg=C["rail"])
+        self.nav_wrap.pack(fill="x", padx=14)
+        foot = tk.Frame(rail, bg=C["rail"])
+        foot.pack(side="bottom", fill="x", padx=18, pady=16)
+        tk.Label(foot, text="This machine", bg=C["rail"], fg=C["rail_mut"], font=F["small"]).pack(anchor="w")
+        tk.Label(foot, text=local_ip(), bg=C["rail"], fg=C["rail_fg"], font=F["mono_small"]).pack(anchor="w")
+
+        main = tk.Frame(root, bg=C["bg"])
+        main.pack(side="left", fill="both", expand=True)
+        wrap = tk.Frame(main, bg=C["bg"])
+        wrap.pack(fill="both", expand=True, padx=24, pady=20)
+        head = tk.Frame(wrap, bg=C["bg"])
+        head.pack(side="top", fill="x", pady=(0, 14))
+        self.title_lbl = tk.Label(head, text="", bg=C["bg"], fg=C["fg"], font=F["head"])
+        self.title_lbl.pack(side="left")
+        logp = _panel(wrap, "Activity", side="bottom", pady=(14, 0))
+        self.log = app._make_log(logp, height=5)
+        self.log.pack(fill="both", expand=True)
+        self.body = tk.Frame(wrap, bg=C["bg"])
+        self.body.pack(side="top", fill="both", expand=True)
+        self.body.grid_rowconfigure(0, weight=1)
+        self.body.grid_columnconfigure(0, weight=1)
+
+    def add_view(self, name, title):
+        f = tk.Frame(self.body, bg=C["bg"])
+        f.grid(row=0, column=0, sticky="nsew")
+        self.views[name] = f
+        self._titles[name] = title
+        return f
+
+    def add_nav(self, name, label):
+        btn = tk.Frame(self.nav_wrap, bg=C["rail"], cursor="hand2")
+        btn.pack(fill="x", pady=2)
+        bar = tk.Frame(btn, bg=C["rail"], width=3)
+        bar.pack(side="left", fill="y")
+        lbl = tk.Label(btn, text=label, bg=C["rail"], fg=C["rail_mut"], font=F["nav"], anchor="w")
+        lbl.pack(side="left", fill="x", expand=True, padx=(13, 10), pady=9)
+        for w in (btn, lbl):
+            w.bind("<Button-1>", lambda e, n=name: self.show(n))
+        self.nav_btns[name] = (btn, bar, lbl)
+
+    def show(self, name):
+        self.views[name].tkraise()
+        self.active = name
+        self.title_lbl.configure(text=self._titles.get(name, name))
+        for n, (btn, bar, lbl) in self.nav_btns.items():
+            on = n == name
+            bg = C["rail2"] if on else C["rail"]
+            btn.configure(bg=bg)
+            lbl.configure(bg=bg, fg=C["rail_fg"] if on else C["rail_mut"])
+            bar.configure(bg=ACCENT if on else bg)
 
 
 def _listbox(master, height):
@@ -324,11 +385,21 @@ class PeerApp(_QueuedApp):
 
     def _build(self):
         k = self.k
-        self.pill = _header(self.root, self.accent, f"Peer · encrypted voice messages · this laptop {local_ip()}")
+        self.shell = Shell(self, self.root, "Encrypted voice · peer")
+        self.pill = self.shell.status
         self.pill.set("Not connected", MUTED)
+        self.log = self.shell.log
+        self.shell.add_nav("connect", "Connection")
+        self.shell.add_nav("voice", "Voice")
+        self._build_connect(self.shell.add_view("connect", "Connection"), k)
+        self._build_voice(self.shell.add_view("voice", "Voice messages"), k)
+        self.shell.show("connect")
+        self.root.geometry("980x660")
+        self.root.protocol("WM_DELETE_WINDOW", self.quit)
 
-        conn = _card(self.root, "Connection")
-        g = ttk.Frame(conn, style="Card.TFrame")
+    def _build_connect(self, parent, k):
+        p = _panel(parent, "Session")
+        g = ttk.Frame(p, style="Panel.TFrame")
         g.pack(fill="x")
         g.columnconfigure(1, weight=1)
         self.name = tk.StringVar(value=socket.gethostname().split(".")[0])
@@ -339,16 +410,16 @@ class PeerApp(_QueuedApp):
         self.show_pass = tk.BooleanVar(value=False)
 
         def label(text, r, c=0):
-            ttk.Label(g, text=text, style="Label.Card.TLabel").grid(row=r, column=c, sticky="w", padx=(0, 12), pady=4)
+            ttk.Label(g, text=text, style="PanelLabel.TLabel").grid(row=r, column=c, sticky="w", padx=(0, 12), pady=6)
 
         label("Role", 0)
-        seg = ttk.Frame(g, style="Card.TFrame")
-        seg.grid(row=0, column=1, columnspan=2, sticky="w", pady=4)
+        seg = ttk.Frame(g, style="Panel.TFrame")
+        seg.grid(row=0, column=1, columnspan=2, sticky="w", pady=6)
         for text, value in (("Listen · destination", "listen"), ("Connect · source", "connect")):
             ttk.Radiobutton(seg, text=text, value=value, variable=self.role, style=f"{k}.Seg.Toolbutton",
-                            command=self._role_changed).pack(side="left")
+                            command=self._role_changed).pack(side="left", padx=(0, 6))
         self.start_btn = ttk.Button(g, text="Start", style=f"{k}.Accent.TButton", command=self.start)
-        self.start_btn.grid(row=0, column=3, sticky="e", pady=4)
+        self.start_btn.grid(row=0, column=3, sticky="e", pady=6)
         label("Name", 1)
         ttk.Entry(g, textvariable=self.name, style=f"{k}.TEntry", width=22).grid(row=1, column=1, sticky="w")
         label("Port", 1, 2)
@@ -356,8 +427,8 @@ class PeerApp(_QueuedApp):
         label("Peer / relay IP", 2)
         self.host_entry = ttk.Entry(g, textvariable=self.host, style=f"{k}.TEntry", width=22)
         self.host_entry.grid(row=2, column=1, sticky="w")
-        self.host_hint = ttk.Label(g, text="", style="Muted.Card.TLabel")
-        self.host_hint.grid(row=2, column=2, columnspan=2, sticky="w")
+        self.host_hint = ttk.Label(g, text="", style="PanelMuted.TLabel")
+        self.host_hint.grid(row=2, column=2, columnspan=2, sticky="w", padx=(12, 0))
         label("Shared PIN", 3)
         self.pass_entry = ttk.Entry(g, textvariable=self.passphrase, style=f"{k}.TEntry", show="•")
         self.pass_entry.grid(row=3, column=1, columnspan=2, sticky="we")
@@ -366,55 +437,49 @@ class PeerApp(_QueuedApp):
                         ).grid(row=3, column=3, sticky="w", padx=(12, 0))
         self._role_changed()
 
-        pipe = _card(self.root, "Encryption")
-        ttk.Label(pipe, text="Shared PIN → PBKDF2 key stretching → AES-256-GCM (one authenticated cipher)",
-                  style="Muted.Card.TLabel").pack(anchor="w", pady=(0, 8))
-        row = ttk.Frame(pipe, style="Card.TFrame")
-        row.pack(fill="x")
+        enc = _panel(parent, "Encryption")
+        ttk.Label(enc, text="Shared PIN → PBKDF2 key stretching → AES-256-GCM (one authenticated cipher)",
+                  style="PanelMuted.TLabel").pack(anchor="w", pady=(0, 10))
         self.chips = []
-        chip = tk.Frame(row, bg=C["field"], highlightthickness=1, highlightbackground=C["border"], bd=0)
-        chip.pack(side="left", fill="x", expand=True)
+        chip = tk.Frame(enc, bg=C["field"], highlightthickness=1, highlightbackground=C["border"], bd=0)
+        chip.pack(fill="x")
         head = tk.Frame(chip, bg=C["field"])
-        head.pack(fill="x", padx=12, pady=(8, 0))
+        head.pack(fill="x", padx=12, pady=(10, 0))
         n = tk.Label(head, text="AES", bg=C["field"], fg=C["muted"], font=F["small"])
         n.pack(side="left")
         tk.Label(head, text="AES-256-GCM", bg=C["field"], fg=C["secondary"],
                  font=F["small"]).pack(side="left", padx=(8, 0))
         v = tk.Label(chip, text="Waiting for a session", bg=C["field"], fg=C["muted"],
                      font=F["mono_small"], anchor="w")
-        v.pack(fill="x", padx=12, pady=(4, 8))
+        v.pack(fill="x", padx=12, pady=(4, 10))
         self.chips.append((chip, n, v))
 
-        voice = _card(self.root, "Voice messages")
-        vr = ttk.Frame(voice, style="Card.TFrame")
+    def _build_voice(self, parent, k):
+        p = _panel(parent, "Record & send")
+        vr = ttk.Frame(p, style="Panel.TFrame")
         vr.pack(fill="x")
         self.rec_btn = ttk.Button(vr, text="●  Record", style=f"{k}.Accent.TButton", width=14,
                                   command=self.toggle_record, state="disabled")
         self.rec_btn.pack(side="left")
         self.call_btn = ttk.Button(vr, text="📞  Call", width=12, command=self.toggle_call, state="disabled")
         self.call_btn.pack(side="left", padx=(8, 0))
-        self.timer = ttk.Label(vr, text="00:00", style="Timer.Card.TLabel")
+        self.timer = ttk.Label(vr, text="00:00", style="PanelTimer.TLabel")
         self.timer.pack(side="left", padx=(16, 12))
-        self.meter = LevelMeter(vr, self.accent)
+        self.meter = LevelMeter(vr, self.accent, bg=C["panel"])
         self.meter.pack(side="left")
         self.file_btn = ttk.Button(vr, text="Send WAV file…", command=self.send_file, state="disabled")
         self.file_btn.pack(side="right")
 
-        ttk.Label(voice, text="Received", style="Label.Card.TLabel").pack(anchor="w", pady=(16, 8))
-        ir = ttk.Frame(voice, style="Card.TFrame")
+        ib = _panel(parent, "Received", fill="both", expand=True)
+        ir = ttk.Frame(ib, style="Panel.TFrame")
         ir.pack(fill="both", expand=True)
-        wrap, self.inbox = _listbox(ir, 3)
+        wrap, self.inbox = _listbox(ir, 4)
         wrap.pack(side="left", fill="both", expand=True)
         self.inbox.bind("<Double-Button-1>", lambda e: self.play_selected())
-        btns = ttk.Frame(ir, style="Card.TFrame")
+        btns = ttk.Frame(ir, style="Panel.TFrame")
         btns.pack(side="left", padx=(12, 0), anchor="n")
         ttk.Button(btns, text="▶  Play", command=self.play_selected).pack(fill="x")
         ttk.Button(btns, text="■  Stop", command=audio.stop_playback).pack(fill="x", pady=(8, 0))
-
-        act = _card(self.root, "Activity", fill="both", expand=True, pady=(0, 16))
-        self.log = self._make_log(act, height=3)
-        self.log.pack(fill="both", expand=True)
-        self.root.protocol("WM_DELETE_WINDOW", self.quit)
 
     def _role_changed(self):
         role = self.role.get()
@@ -484,6 +549,7 @@ class PeerApp(_QueuedApp):
         self.rec_btn.configure(state="normal")
         self.call_btn.configure(state="normal")
         self.file_btn.configure(state="normal")
+        self.shell.show("voice")
 
     def _on_closed(self, err):
         self.pill.set("Connection failed" if err else "Disconnected", BAD if err else MUTED)
@@ -635,11 +701,32 @@ class RelayApp(_QueuedApp):
         self._recovering = False
         self._shown_sig = None
         self._showing_messages = False
-        self.pill = _header(root, self.accent, f"Man in the middle · inspection relay · this laptop {local_ip()}")
+        self.shell = Shell(self, root, "Man in the middle · relay")
+        self.pill = self.shell.status
         self.pill.set("Idle", MUTED)
+        self.log = self.shell.log
 
-        cfg = _card(root, "Relay settings")
-        g = ttk.Frame(cfg, style="Card.TFrame")
+        tele = tk.Frame(self.shell.rail, bg=C["rail"])
+        tele.pack(fill="x", padx=14, pady=(20, 0))
+        tk.Label(tele, text="TELEMETRY", bg=C["rail"], fg=C["rail_mut"], font=F["small"]).pack(anchor="w", pady=(0, 9))
+        self.tiles = {}
+        for key, title in (("frames", "Frames seen"), ("bytes", "Intercepted"), ("entropy", "Entropy")):
+            val, note = _side_stat(tele, title)
+            self.tiles[key] = (val, note)
+        self.tiles["entropy"][1].configure(text="bits/byte · 8.000 = random")
+
+        self.shell.add_nav("setup", "Setup")
+        self.shell.add_nav("intercept", "Intercept")
+        self._build_setup(self.shell.add_view("setup", "Relay setup"), k)
+        self._build_intercept(self.shell.add_view("intercept", "Intercepted traffic"), k)
+        self.shell.show("setup")
+        self._mode_changed()
+        root.geometry("1060x720")
+        self._refresh()
+
+    def _build_setup(self, parent, k):
+        cfg = _panel(parent, "Relay")
+        g = ttk.Frame(cfg, style="Panel.TFrame")
         g.pack(fill="x")
         self.lport = tk.StringVar(value=str(DEFAULT_PORT))
         self.dhost = tk.StringVar(value="127.0.0.1")
@@ -648,61 +735,53 @@ class RelayApp(_QueuedApp):
         fields = [("Listen port", self.lport, 0, 0, 8), ("Destination IP", self.dhost, 0, 2, 18),
                   ("Destination port", self.dport, 1, 2, 8)]
         for text, var, r, c, w in fields:
-            ttk.Label(g, text=text, style="Label.Card.TLabel").grid(row=r, column=c, sticky="w", padx=(0, 12), pady=4)
+            ttk.Label(g, text=text, style="PanelLabel.TLabel").grid(row=r, column=c, sticky="w", padx=(0, 12), pady=6)
             ttk.Entry(g, textvariable=var, style=f"{k}.TEntry", width=w).grid(row=r, column=c + 1, sticky="w", padx=(0, 24))
-        ttk.Label(g, text="Mode", style="Label.Card.TLabel").grid(row=2, column=0, sticky="w", pady=4)
-        seg = ttk.Frame(g, style="Card.TFrame")
-        seg.grid(row=2, column=1, columnspan=3, sticky="w", pady=4)
+        ttk.Label(g, text="Mode", style="PanelLabel.TLabel").grid(row=2, column=0, sticky="w", pady=6)
+        seg = ttk.Frame(g, style="Panel.TFrame")
+        seg.grid(row=2, column=1, columnspan=3, sticky="w", pady=6)
         self.mode_btns = []
         for m in MODES:
             rb = ttk.Radiobutton(seg, text=m, value=m, variable=self.mode, style=f"{k}.Seg.Toolbutton",
                                  command=self._mode_changed)
-            rb.pack(side="left")
+            rb.pack(side="left", padx=(0, 6))
             self.mode_btns.append(rb)
-        self.mode_info = ttk.Label(g, text="", style="Muted.Card.TLabel", wraplength=600)
-        self.mode_info.grid(row=3, column=1, columnspan=3, sticky="w")
-        fake = ttk.Frame(cfg, style="Card.TFrame")
-        fake.pack(fill="x", pady=(10, 0))
-        ttk.Label(fake, text="Fake recording (forge)", style="Label.Card.TLabel").pack(side="left", padx=(0, 12))
+        self.mode_info = ttk.Label(g, text="", style="PanelMuted.TLabel", wraplength=560)
+        self.mode_info.grid(row=3, column=1, columnspan=3, sticky="w", pady=(2, 0))
+
+        fk = _panel(parent, "Forgery source")
+        fake = ttk.Frame(fk, style="Panel.TFrame")
+        fake.pack(fill="x")
+        ttk.Label(fake, text="Fake recording", style="PanelLabel.TLabel").pack(side="left", padx=(0, 12))
         self.fake_path = tk.StringVar()
         self.fake_entry = ttk.Entry(fake, textvariable=self.fake_path, style=f"{k}.TEntry")
         self.fake_entry.pack(side="left", fill="x", expand=True)
         self.fake_rec_btn = ttk.Button(fake, text="●  Record", width=12, command=self.toggle_fake_record)
         self.fake_rec_btn.pack(side="left", padx=(8, 0))
-        self.fake_timer = ttk.Label(fake, text="", style="Muted.Card.TLabel")
+        self.fake_timer = ttk.Label(fake, text="", style="PanelMuted.TLabel")
         self.fake_timer.pack(side="left", padx=(8, 0))
         self.fake_btn = ttk.Button(fake, text="Browse…", command=self._browse_fake)
         self.fake_btn.pack(side="left", padx=(8, 0))
         self.voice_btn = ttk.Button(fake, text="Forge in sender's voice", command=self.forge_senders_voice)
         self.voice_btn.pack(side="left", padx=(8, 0))
-        foot = ttk.Frame(cfg, style="Card.TFrame")
-        foot.pack(fill="x", pady=(12, 0))
+
+        foot = ttk.Frame(parent, style="TFrame")
+        foot.pack(fill="x", pady=(2, 0))
         self.btn = ttk.Button(foot, text="Start relay", style=f"{k}.Accent.TButton", command=self.start)
         self.btn.pack(side="right")
         self.stop_btn = ttk.Button(foot, text="Stop relay", command=self.stop_relay, state="disabled")
         self.stop_btn.pack(side="right", padx=(0, 8))
-        ttk.Label(foot, text="One mode per run - stop the relay to switch mode",
-                  style="Muted.Card.TLabel").pack(side="left")
-        self._mode_changed()
+        ttk.Label(foot, text="One mode per run — stop the relay to switch mode",
+                  style="Dim.TLabel").pack(side="left")
 
-        tiles = ttk.Frame(root, padding=(16, 0, 16, 12))
-        tiles.pack(fill="x")
-        self.tiles = {}
-        for i, (key, title) in enumerate((("frames", "Frames seen"), ("bytes", "Intercepted"),
-                                          ("entropy", "Entropy"))):
-            f, val, note = _tile(tiles, title, self.accent)
-            f.grid(row=0, column=i, sticky="nsew", padx=(0 if i == 0 else 12, 0))
-            tiles.columnconfigure(i, weight=1, uniform="tile")
-            self.tiles[key] = (val, note)
-        self.tiles["entropy"][1].configure(text="bits per byte · 8.000 = random")
-
-        heard = _card(root, "Intercepted voice")
-        hr = ttk.Frame(heard, style="Card.TFrame")
+    def _build_intercept(self, parent, k):
+        heard = _panel(parent, "Intercepted voice", fill="both", expand=True)
+        hr = ttk.Frame(heard, style="Panel.TFrame")
         hr.pack(fill="both", expand=True)
-        wrap, self.heard = _listbox(hr, 3)
+        wrap, self.heard = _listbox(hr, 6)
         wrap.pack(side="left", fill="both", expand=True)
         self.heard.bind("<Double-Button-1>", lambda e: self.play_intercepted())
-        hb = ttk.Frame(hr, style="Card.TFrame")
+        hb = ttk.Frame(hr, style="Panel.TFrame")
         hb.pack(side="left", padx=(12, 0), anchor="n")
         ttk.Button(hb, text="▶  Noise", command=self.play_intercepted).pack(fill="x")
         self.decrypt_btn = ttk.Button(hb, text="▶  Decrypted", command=self.play_recovered, state="disabled")
@@ -712,11 +791,6 @@ class RelayApp(_QueuedApp):
         self.takeover_btn = ttk.Button(hb, text="🎤  Take over call", command=self.toggle_takeover, state="disabled")
         self.takeover_btn.pack(fill="x", pady=(8, 0))
         ttk.Button(hb, text="■  Stop", command=audio.stop_playback).pack(fill="x", pady=(8, 0))
-
-        act = _card(root, "Activity", fill="both", expand=True, pady=(0, 16))
-        self.log = self._make_log(act, height=4)
-        self.log.pack(fill="both", expand=True)
-        self._refresh()
 
     def _browse_fake(self):
         p = filedialog.askopenfilename(filetypes=[("WAV audio", "*.wav")], initialdir="received")
@@ -988,6 +1062,7 @@ class RelayApp(_QueuedApp):
         for rb in self.mode_btns:
             rb.configure(state="disabled")
         self.pill.set(f"Listening on :{self.lport.get()}", WARN)
+        self.shell.show("intercept")
 
         def run():
             try:
@@ -1017,7 +1092,6 @@ class RelayApp(_QueuedApp):
         for rb in self.mode_btns:
             rb.configure(state="normal")
         self._mode_changed()
-
 
 
 def run_peer():
