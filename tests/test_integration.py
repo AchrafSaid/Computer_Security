@@ -509,3 +509,31 @@ def test_relay_hears_both_call_directions():
         "the MITM could not decrypt the destination's voice"
     src.stop_call(); dst.stop_call()
     src.close(); dst.close()
+
+
+def test_live_call_forge_takeover():
+    got = []
+    src = Peer(WEAK_PIN, "alice")
+    dst = Peer(WEAK_PIN, "bob", on_stream=lambda b: got.append(b))
+    dport, t, _ = start_dest(dst)
+    relay = InspectionRelay(0, "127.0.0.1", dport, "forge", capture_dir=None, on_log=lambda s: None)
+    ready = threading.Event()
+    threading.Thread(target=relay.serve_once, args=(ready,), daemon=True).start()
+    ready.wait(5)
+    src.connect("127.0.0.1", relay.listen_port); t.join(5)
+    dst.start_call(); src.start_call()
+    src.send_stream_block(b"\x01" * 1600)
+    assert wait_for(lambda: relay._cracked, 8)
+    assert wait_for(lambda: len(got) >= 1, 8)
+    relay.set_call_takeover(True)
+    sender_block = b"\x02" * 1600
+    for _ in range(3):
+        src.send_stream_block(sender_block)
+        time.sleep(0.03)
+    attacker_block = b"\x07" * 1600
+    assert relay.inject_call_block(attacker_block)
+    assert relay.inject_call_block(attacker_block)
+    assert wait_for(lambda: attacker_block in got, 8)
+    assert sender_block not in got
+    src.stop_call(); dst.stop_call()
+    src.close(); dst.close()

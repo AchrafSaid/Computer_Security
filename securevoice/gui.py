@@ -626,6 +626,7 @@ class RelayApp(_QueuedApp):
         self.recorder = audio.Recorder()
         self.udp_player = audio.StreamPlayer()
         self.listening = False
+        self.takeover = False
         self.rec_start = None
         self.fake_pcm_recorded = None
         self.fake_rate_recorded = audio.SAMPLE_RATE
@@ -704,6 +705,8 @@ class RelayApp(_QueuedApp):
         self.decrypt_btn.pack(fill="x", pady=(8, 0))
         self.listen_btn = ttk.Button(hb, text="🎧  Listen call", command=self.toggle_listen, state="disabled")
         self.listen_btn.pack(fill="x", pady=(8, 0))
+        self.takeover_btn = ttk.Button(hb, text="🎤  Take over call", command=self.toggle_takeover, state="disabled")
+        self.takeover_btn.pack(fill="x", pady=(8, 0))
         ttk.Button(hb, text="■  Stop", command=audio.stop_playback).pack(fill="x", pady=(8, 0))
 
         act = _card(root, "Activity", fill="both", expand=True, pady=(0, 16))
@@ -776,6 +779,7 @@ class RelayApp(_QueuedApp):
             st = "normal" if mode in ("crack", "forge") else "disabled"
             self.decrypt_btn.configure(state=st)
             self.listen_btn.configure(state=st)
+            self.takeover_btn.configure(state="normal" if mode == "forge" else "disabled")
 
     def _refresh(self):
         r = self.relay
@@ -864,6 +868,44 @@ class RelayApp(_QueuedApp):
         self.udp_player.stop()
         self.listen_btn.configure(text="🎧  Listen call")
 
+    def toggle_takeover(self):
+        r = self.relay
+        if not r or self.mode.get() != "forge":
+            return
+        if not self.takeover:
+            if not getattr(r, "call_active", False):
+                messagebox.showinfo("Take over", "Wait for a live call to start, then take it over.")
+                return
+            if r.aes_key is None:
+                messagebox.showinfo("Take over", "Press 🎧 Listen call first so the PIN is cracked, then take over.")
+                return
+            try:
+                if not self.listening:
+                    self.udp_player.start()
+                    r.on_udp_audio = lambda d, pcm: self.udp_player.feed(pcm)
+                    self.listening = True
+                    self.listen_btn.configure(text="■  Stop listening")
+                self.recorder.start(on_block=r.inject_call_block)
+            except Exception as e:
+                messagebox.showerror("Microphone", str(e))
+                return
+            r.set_call_takeover(True)
+            self.takeover = True
+            self.takeover_btn.configure(text="■  Stop talking", style=f"{self.k}.Danger.TButton")
+            self.post(self._append, self.log, "[relay] you are now speaking to the receiver as the sender")
+        else:
+            self._stop_takeover()
+
+    def _stop_takeover(self):
+        self.takeover = False
+        try:
+            self.recorder.stop()
+        except Exception:
+            pass
+        if self.relay:
+            self.relay.set_call_takeover(False)
+        self.takeover_btn.configure(text="🎤  Take over call", style="TButton")
+
     def play_recovered(self):
         r = self.relay
         if not r:
@@ -934,6 +976,8 @@ class RelayApp(_QueuedApp):
         threading.Thread(target=r.stop, daemon=True).start()
 
     def _relay_stopped(self):
+        if self.takeover:
+            self._stop_takeover()
         if self.listening:
             self._stop_listen()
         self.btn.configure(state="normal")
