@@ -850,7 +850,7 @@ class RelayApp(_QueuedApp):
             except Exception as e:
                 messagebox.showerror("Audio", str(e))
                 return
-            r.on_udp_audio = lambda d, pcm: self.udp_player.feed(pcm)
+            r.on_udp_audio = lambda d, pcm: self.udp_player.feed(pcm, track=d)
             self.listening = True
             self.listen_btn.configure(text="■  Stop listening")
             self.post(self._append, self.log, "[relay] listening to the live call (decrypted in real time)…")

@@ -58,20 +58,53 @@ def brute_force_passphrase(name_i: str, name_r: str, nonce_i: bytes, nonce_r: by
                            iterations: Optional[int] = None,
                            candidates: Optional[Iterable[str]] = None,
                            on_progress: Optional[Callable[[int], None]] = None,
-                           progress_every: int = 1000) -> dict:
+                           progress_every: int = 1000,
+                           workers: Optional[int] = None) -> dict:
+    import os
+    import threading
+
     from . import protocol as P
     from .keys import PBKDF2_ITERATIONS, proof as make_proof
     iters = PBKDF2_ITERATIONS if iterations is None else iterations
-    cands = pin_candidates() if candidates is None else candidates
+    cands = list(pin_candidates() if candidates is None else candidates)
+    if workers is None:
+        workers = max(1, min(os.cpu_count() or 1, 16))
+    workers = max(1, min(workers, len(cands) or 1))
     t = time.time()
-    tries = 0
-    for cand in cands:
-        tries += 1
-        akey, transcript, lk = P.recompute_session(cand, name_i, name_r, nonce_i, nonce_r, iters)
-        if hmac.compare_digest(make_proof(akey, role, transcript), received_proof):
-            return {"success": True, "passphrase": cand, "aes_key": lk.aes,
-                    "tries": tries, "secs": time.time() - t}
-        if on_progress and tries % progress_every == 0:
-            on_progress(tries)
-    return {"success": False, "passphrase": None, "aes_key": None,
-            "tries": tries, "secs": time.time() - t}
+    stop = threading.Event()
+    found: dict = {}
+    lock = threading.Lock()
+    total = [0]
+
+    def worker(sub):
+        local = 0
+        for cand in sub:
+            if stop.is_set():
+                break
+            local += 1
+            akey, transcript, lk = P.recompute_session(cand, name_i, name_r, nonce_i, nonce_r, iters)
+            if hmac.compare_digest(make_proof(akey, role, transcript), received_proof):
+                with lock:
+                    found["passphrase"], found["aes_key"] = cand, lk.aes
+                stop.set()
+                break
+            if on_progress and local >= progress_every:
+                with lock:
+                    total[0] += local
+                    seen = total[0]
+                local = 0
+                on_progress(seen)
+        with lock:
+            total[0] += local
+
+    subs = [cands[i::workers] for i in range(workers)]
+    threads = [threading.Thread(target=worker, args=(s,), daemon=True) for s in subs]
+    for th in threads:
+        th.start()
+    for th in threads:
+        th.join()
+    secs = time.time() - t
+    if found:
+        return {"success": True, "passphrase": found["passphrase"], "aes_key": found["aes_key"],
+                "tries": total[0], "secs": secs}
+    return {"success": False, "passphrase": None, "aes_key": None, "tries": total[0], "secs": secs}

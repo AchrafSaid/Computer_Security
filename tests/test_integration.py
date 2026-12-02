@@ -443,3 +443,69 @@ def test_udp_call_through_relay_mitm():
     assert any("call" in d for d, p, r in recovered)
     src.stop_call(); dst.stop_call()
     src.close(); dst.close()
+
+
+def test_relay_crack_starts_from_handshake_alone():
+    src = Peer(WEAK_PIN, "alice")
+    dst = Peer(WEAK_PIN, "bob")
+    dport, t, _ = start_dest(dst)
+    relay = InspectionRelay(0, "127.0.0.1", dport, "crack", capture_dir=None, on_log=lambda s: None)
+    ready = threading.Event()
+    threading.Thread(target=relay.serve_once, args=(ready,), daemon=True).start()
+    ready.wait(5)
+    src.connect("127.0.0.1", relay.listen_port); t.join(5)
+    assert wait_for(lambda: relay._cracked, 8), "relay did not crack from the handshake alone"
+    assert relay.cracked_pin == WEAK_PIN
+    src.close(); dst.close()
+
+
+def test_relay_decrypt_prefers_message_sent_after_a_call():
+    voices = []
+    src = Peer(WEAK_PIN, "alice")
+    dst = Peer(WEAK_PIN, "bob", on_voice=lambda m: voices.append(m), on_stream=lambda b: None)
+    dport, t, _ = start_dest(dst)
+    relay = InspectionRelay(0, "127.0.0.1", dport, "crack", capture_dir=None, on_log=lambda s: None)
+    ready = threading.Event()
+    threading.Thread(target=relay.serve_once, args=(ready,), daemon=True).start()
+    ready.wait(5)
+    src.connect("127.0.0.1", relay.listen_port); t.join(5)
+    assert wait_for(lambda: relay._cracked, 8)
+
+    dst.start_call(); src.start_call()
+    for b in [bytes([i]) * 1600 for i in range(1, 5)]:
+        src.send_stream_block(b); time.sleep(0.02)
+    assert wait_for(lambda: relay._udp_audio.get("A->B"), 8)
+    src.stop_call(); dst.stop_call()
+
+    time.sleep(1.1)
+    msg = tone(1.0, 440)
+    src.send_voice(msg, RATE)
+    assert wait_for(lambda: voices, 8)
+
+    recovered = relay.recover_all()
+    assert recovered, "nothing recovered"
+    assert recovered[-1][1] == msg, "Decrypt replayed the old call instead of the new message"
+    assert any("call" in d for d, p, r in recovered), "the earlier call recording was lost"
+    src.close(); dst.close()
+
+
+def test_relay_hears_both_call_directions():
+    src = Peer(WEAK_PIN, "alice", on_stream=lambda b: None)
+    dst = Peer(WEAK_PIN, "bob", on_stream=lambda b: None)
+    dport, t, _ = start_dest(dst)
+    relay = InspectionRelay(0, "127.0.0.1", dport, "crack", capture_dir=None, on_log=lambda s: None)
+    ready = threading.Event()
+    threading.Thread(target=relay.serve_once, args=(ready,), daemon=True).start()
+    ready.wait(5)
+    src.connect("127.0.0.1", relay.listen_port); t.join(5)
+    assert wait_for(lambda: relay._cracked, 8)
+    dst.start_call(); src.start_call()
+    for _ in range(3):
+        src.send_stream_block(bytes([1]) * 1600); time.sleep(0.03)
+    assert wait_for(lambda: relay._udp_audio.get("A->B"), 8)
+    for _ in range(3):
+        dst.send_stream_block(bytes([2]) * 1600); time.sleep(0.03)
+    assert wait_for(lambda: relay._udp_audio.get("B->A"), 8), \
+        "the MITM could not decrypt the destination's voice"
+    src.stop_call(); dst.stop_call()
+    src.close(); dst.close()

@@ -1,7 +1,6 @@
-import queue
 import threading
 import wave
-from typing import Callable, Optional, Tuple
+from typing import Callable, Dict, Optional, Tuple
 
 SAMPLE_RATE = 16000
 CHANNELS = 1
@@ -64,32 +63,45 @@ class Recorder:
         return data
 
 
+def _mix_pcm(chunks: list, need: int) -> bytes:
+    if not chunks:
+        return b"\x00" * need
+    if len(chunks) == 1 and len(chunks[0]) == need:
+        return chunks[0]
+    try:
+        import numpy as np
+        acc = np.zeros(need // 2, dtype=np.int32)
+        for c in chunks:
+            a = np.frombuffer(c, dtype="<i2").astype(np.int32)
+            acc[:len(a)] += a
+        np.clip(acc, -32768, 32767, out=acc)
+        return acc.astype("<i2").tobytes()
+    except Exception:
+        best = max(chunks, key=len)
+        return bytes(best) + b"\x00" * (need - len(best))
+
+
 class StreamPlayer:
     def __init__(self, sample_rate: int = SAMPLE_RATE, channels: int = CHANNELS,
                  max_delay_ms: int = 250):
         self.sample_rate, self.channels = sample_rate, channels
-        self._q: "queue.Queue[bytes]" = queue.Queue()
-        self._buf = bytearray()
+        self._tracks: Dict[object, bytearray] = {}
+        self._lock = threading.Lock()
         self._max_buf = int(sample_rate * channels * SAMPLE_WIDTH * max_delay_ms / 1000)
         self._stream = None
 
     def _cb(self, outdata, frames, t, status):
         need = len(outdata)
-        while True:
-            try:
-                self._buf += self._q.get_nowait()
-            except queue.Empty:
-                break
-        if len(self._buf) > self._max_buf:
-            del self._buf[:len(self._buf) - self._max_buf]
-        if len(self._buf) >= need:
-            outdata[:] = self._buf[:need]
-            del self._buf[:need]
-        else:
-            n = len(self._buf)
-            outdata[:n] = self._buf
-            outdata[n:] = b"\x00" * (need - n)
-            self._buf.clear()
+        chunks = []
+        with self._lock:
+            for buf in self._tracks.values():
+                if len(buf) > self._max_buf:
+                    del buf[:len(buf) - self._max_buf]
+                take = min(need, len(buf))
+                if take:
+                    chunks.append(bytes(buf[:take]))
+                    del buf[:take]
+        outdata[:] = _mix_pcm(chunks, need)
 
     def start(self) -> None:
         import sounddevice as sd
@@ -97,17 +109,19 @@ class StreamPlayer:
                                           dtype="int16", blocksize=STREAM_BLOCK, callback=self._cb)
         self._stream.start()
 
-    def feed(self, block: bytes) -> None:
-        self._q.put(block)
+    def feed(self, block: bytes, track: object = 0) -> None:
+        with self._lock:
+            buf = self._tracks.get(track)
+            if buf is None:
+                buf = self._tracks[track] = bytearray()
+            buf += block
+            if len(buf) > self._max_buf:
+                del buf[:len(buf) - self._max_buf]
 
     def stop(self) -> None:
         stream, self._stream = self._stream, None
-        self._buf = bytearray()
-        try:
-            while True:
-                self._q.get_nowait()
-        except queue.Empty:
-            pass
+        with self._lock:
+            self._tracks.clear()
         if stream is not None:
             def shutdown():
                 try:

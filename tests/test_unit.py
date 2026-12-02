@@ -149,3 +149,15 @@ def test_splice_voice_rearranges_sender_audio():
     assert o[np.argmax(o != 0)] == 3000
     assert {1000, 2000, 3000}.issubset(set(o.tolist()))
     assert set(o.tolist()).issubset({0, 1000, 2000, 3000})
+
+
+def test_mix_pcm_sums_call_directions():
+    import struct
+    from securevoice.audio import _mix_pcm
+    a = struct.pack("<4h", 100, 200, 300, 400)
+    b = struct.pack("<4h", 50, 50, 50, 50)
+    assert struct.unpack("<4h", _mix_pcm([a, b], len(a))) == (150, 250, 350, 450)
+    assert _mix_pcm([a], len(a)) == a
+    hi = struct.pack("<2h", 30000, -30000)
+    assert struct.unpack("<2h", _mix_pcm([hi, hi], len(hi))) == (32767, -32768)
+    assert _mix_pcm([], 8) == b"\x00" * 8

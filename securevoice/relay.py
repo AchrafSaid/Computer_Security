@@ -86,6 +86,8 @@ class InspectionRelay:
         self._src_udp_addr = None
         self.on_udp_audio = lambda direction, pcm: None
         self._udp_audio = {}
+        self._udp_started = {}
+        self._crack_kicked = False
         self.call_active = False
         self._forge_dst = None
         self._forge_dir_byte = P.DIR_INITIATOR
@@ -135,6 +137,16 @@ class InspectionRelay:
     def _handshake_ready(self) -> bool:
         return all(k in self._hs for k in
                    ("name_i", "nonce_i", "name_r", "nonce_r", "proof_r"))
+
+    def _maybe_start_crack(self) -> None:
+        if self.mode not in ("crack", "forge") or not self._handshake_ready():
+            return
+        with self._lock:
+            kick = not (self._crack_kicked or self._cracked or self._crack_failed)
+            if kick:
+                self._crack_kicked = True
+        if kick:
+            threading.Thread(target=self._ensure_cracked, daemon=True).start()
 
     def _ensure_cracked(self) -> Optional[bytes]:
         if self._cracked:
@@ -260,18 +272,20 @@ class InspectionRelay:
             bursts = list(self.intercepted)
         by_dir = {}
         order = {}
+        btime = {}
         idx = 0
         for m in bursts:
             dd = by_dir.setdefault(m.direction, {})
             for seq, ct in m.frames_data:
                 dd[seq] = ct
                 order[(m.direction, seq)] = idx
+                btime[(m.direction, seq)] = m.started
                 idx += 1
-        msgs = []
+        items = []
         for direction, fmap in by_dir.items():
             dir_byte = DIR_OF.get(direction, P.DIR_INITIATOR)
-            msg, meta, begin = None, None, 0
-            call, call_begin = bytearray(), None
+            msg, meta, begin, begin_t = None, None, 0, 0.0
+            call, call_begin, call_t = bytearray(), None, 0.0
             for seq in sorted(fmap):
                 try:
                     pt = aes.decrypt(fmap[seq], P.data_nonce(dir_byte, seq),
@@ -282,26 +296,31 @@ class InspectionRelay:
                 if kind == K_BEGIN:
                     msg, meta = bytearray(), json.loads(body)
                     begin = order.get((direction, seq), seq)
+                    begin_t = btime.get((direction, seq), 0.0)
                 elif kind == K_CHUNK and msg is not None:
                     msg += body[4:]
                 elif kind == K_END and msg is not None:
                     rate = int(meta.get("rate", 16000)) if meta else 16000
-                    msgs.append((begin, direction, bytes(msg), rate))
+                    items.append((begin_t, begin, direction, bytes(msg), rate))
                     msg, meta = None, None
                 elif kind == K_STREAM:
                     if call_begin is None:
                         call_begin = order.get((direction, seq), seq)
+                        call_t = btime.get((direction, seq), 0.0)
                     call += body
             if msg:
                 rate = int(meta.get("rate", 16000)) if meta else 16000
-                msgs.append((begin, direction, bytes(msg), rate))
+                items.append((begin_t, begin, direction, bytes(msg), rate))
             if call:
-                msgs.append((call_begin if call_begin is not None else 0, direction, bytes(call), 16000))
-        msgs.sort(key=lambda t: t[0])
-        out = [(d, pcm, rate) for _, d, pcm, rate in msgs]
+                items.append((call_t, call_begin if call_begin is not None else 0,
+                              direction, bytes(call), 16000))
         for direction, buf in self._udp_audio.items():
             if buf:
-                out.append((f"{direction} call", bytes(buf), 16000))
+                items.append((self._udp_started.get(direction, 0.0), idx,
+                              f"{direction} call", bytes(buf), 16000))
+                idx += 1
+        items.sort(key=lambda t: (t[0], t[1]))
+        out = [(d, pcm, rate) for _, _, d, pcm, rate in items]
         if self.capture_dir and out:
             from .audio import save_wav
             import hashlib
@@ -373,8 +392,7 @@ class InspectionRelay:
             return
         key = self.aes_key
         if key is None:
-            if not self._cracked and not self._crack_failed and self._handshake_ready():
-                threading.Thread(target=self._ensure_cracked, daemon=True).start()
+            self._maybe_start_crack()
             return
         seq = int.from_bytes(data[:8], "big")
         from .crypto_layers import AESLayer
@@ -383,6 +401,7 @@ class InspectionRelay:
         except Exception:
             return
         self._udp_audio.setdefault(label, bytearray()).extend(pt)
+        self._udp_started.setdefault(label, time.time())
         try:
             self.on_udp_audio(label, pt)
         except Exception:
@@ -495,6 +514,7 @@ class InspectionRelay:
                     else:
                         self._capture_handshake(label, ftype, payload)
                         self.on_log(f"[relay] {label} {name} ({len(payload)}B)")
+                        self._maybe_start_crack()
                     for r in out:
                         dst.sendall(r)
         except OSError:
