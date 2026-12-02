@@ -6,7 +6,7 @@ import time
 from dataclasses import dataclass, field
 from typing import Callable, Optional
 
-from . import protocol as P
+from . import wire as P
 
 DEFAULT_PORT = 12347
 CHUNK = 32 * 1024

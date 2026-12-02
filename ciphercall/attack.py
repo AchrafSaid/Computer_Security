@@ -63,8 +63,8 @@ def brute_force_passphrase(name_i: str, name_r: str, nonce_i: bytes, nonce_r: by
     import os
     import threading
 
-    from . import protocol as P
-    from .keys import PBKDF2_ITERATIONS, proof as make_proof
+    from . import wire as P
+    from .kdf import PBKDF2_ITERATIONS, proof as make_proof
     iters = PBKDF2_ITERATIONS if iterations is None else iterations
     cands = list(pin_candidates() if candidates is None else candidates)
     if workers is None:

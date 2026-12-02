@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 
-from .crypto_layers import AESLayer
+from .cipher import AESLayer
 
 NONCE_LEN = 16
 PBKDF2_ITERATIONS = 1_000

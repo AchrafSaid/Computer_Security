@@ -1,10 +1,10 @@
 import argparse
 
-from securevoice.peer import DEFAULT_PORT
+from ciphercall.endpoint import DEFAULT_PORT
 
 
 def main():
-    ap = argparse.ArgumentParser(description="SecureVoice - AES-256 encrypted voice messaging")
+    ap = argparse.ArgumentParser(description="CipherCall - AES-256 encrypted voice messaging")
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("peer")
     r = sub.add_parser("relay")
@@ -17,18 +17,18 @@ def main():
     a = ap.parse_args()
 
     if a.cmd == "peer":
-        from securevoice.gui import run_peer
+        from ciphercall.app import run_peer
         run_peer()
     elif a.cli:
-        from securevoice.relay import InspectionRelay
+        from ciphercall.interceptor import InspectionRelay
         fake_pcm, fake_rate = None, 16000
         if a.fake:
-            from securevoice.audio import load_wav
+            from ciphercall.sound import load_wav
             fake_pcm, fake_rate, _, _ = load_wav(a.fake)
         InspectionRelay(a.listen, a.dest, a.dest_port, a.mode,
                         fake_pcm=fake_pcm, fake_rate=fake_rate).serve_once()
     else:
-        from securevoice.gui import run_relay
+        from ciphercall.app import run_relay
         run_relay()
 
 

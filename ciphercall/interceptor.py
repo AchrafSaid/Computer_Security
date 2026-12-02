@@ -7,9 +7,9 @@ import time
 from collections import Counter
 from typing import Callable, List, Optional
 
-from . import analysis
-from . import keys as K
-from . import protocol as P
+from . import attack
+from . import kdf as K
+from . import wire as P
 
 MODES = ("observe", "crack", "forge")
 TYPE_NAMES = {P.T_HELLO: "HELLO", P.T_AUTH: "AUTH", P.T_DATA: "DATA", P.T_BYE: "BYE"}
@@ -170,10 +170,10 @@ class InspectionRelay:
             if tries % max(total // 4, 1) == 0:
                 self.on_log(f"[relay] brute force… {tries:,}/{total:,} ({tries * 100 // total}%)")
 
-        r = analysis.brute_force_passphrase(
+        r = attack.brute_force_passphrase(
             h["name_i"], h["name_r"], h["nonce_i"], h["nonce_r"], h["proof_r"],
             role=b"R", iterations=self.iterations,
-            candidates=analysis.pin_candidates(self.pin_digits),
+            candidates=attack.pin_candidates(self.pin_digits),
             on_progress=prog, progress_every=max(total // 20, 1))
         self.cracking = False
         self.crack_tries = r["tries"]
@@ -193,8 +193,8 @@ class InspectionRelay:
         if not out:
             return None
         direction, pcm, rate = out[-1]
-        from . import analysis
-        spliced = analysis.splice_voice(pcm, rate, order=order)
+        from . import attack
+        spliced = attack.splice_voice(pcm, rate, order=order)
         return spliced, rate
 
     def inject_in_senders_voice(self, order=None) -> bool:
@@ -225,8 +225,8 @@ class InspectionRelay:
             return True
 
     def _emit_forged(self, dst: socket.socket, pcm: bytes, rate: int, dir_byte: int) -> None:
-        from .peer import K_BEGIN, K_CHUNK, K_END, CHUNK
-        from .crypto_layers import AESLayer
+        from .endpoint import K_BEGIN, K_CHUNK, K_END, CHUNK
+        from .cipher import AESLayer
         import hashlib
         aes = AESLayer(self.aes_key)
         with self._lock:
@@ -265,8 +265,8 @@ class InspectionRelay:
         key = self._ensure_cracked()
         if not key:
             return []
-        from .crypto_layers import AESLayer
-        from .peer import K_BEGIN, K_CHUNK, K_END, K_STREAM
+        from .cipher import AESLayer
+        from .endpoint import K_BEGIN, K_CHUNK, K_END, K_STREAM
         aes = AESLayer(key)
         with self._lock:
             bursts = list(self.intercepted)
@@ -322,7 +322,7 @@ class InspectionRelay:
         items.sort(key=lambda t: (t[0], t[1]))
         out = [(d, pcm, rate) for _, _, d, pcm, rate in items]
         if self.capture_dir and out:
-            from .audio import save_wav
+            from .sound import save_wav
             import hashlib
             os.makedirs(self.capture_dir, exist_ok=True)
             for i, (direction, pcm, rate) in enumerate(out, 1):
@@ -339,7 +339,7 @@ class InspectionRelay:
     def save_intercepted_wavs(self) -> None:
         if not self.capture_dir:
             return
-        from .audio import save_wav
+        from .sound import save_wav
         for i, m in enumerate(self.intercepted, 1):
             path = os.path.join(self.capture_dir, time.strftime(
                 f"intercepted_%H%M%S_{i}.wav", time.localtime(m.started)))
@@ -395,7 +395,7 @@ class InspectionRelay:
             self._maybe_start_crack()
             return
         seq = int.from_bytes(data[:8], "big")
-        from .crypto_layers import AESLayer
+        from .cipher import AESLayer
         try:
             pt = AESLayer(key).decrypt(data[8:], P.udp_nonce(direction, seq), P.udp_aad(direction, seq))
         except Exception:

@@ -5,8 +5,8 @@ import time
 
 import pytest
 
-from securevoice.peer import Peer
-from securevoice.relay import InspectionRelay
+from ciphercall.endpoint import Peer
+from ciphercall.interceptor import InspectionRelay
 
 RATE = 16000
 
@@ -131,7 +131,7 @@ def test_relay_observe_passes_through(ids):
 
 def test_relay_hears_noise_not_speech(ids):
     import numpy as np
-    from securevoice.relay import InspectionRelay, shannon_entropy
+    from ciphercall.interceptor import InspectionRelay, shannon_entropy
     hs, hd = Harness(), Harness()
     src, dst = hs.peer(ids[0], "alice"), hd.peer(ids[1], "bob")
     dport, t, _ = start_dest(dst)
@@ -207,7 +207,7 @@ def test_relay_forge_injects_fake():
 
 
 def test_relay_crack_reassembles_split_bursts():
-    from securevoice.relay import Intercepted
+    from ciphercall.interceptor import Intercepted
     hs, hd = Harness(), Harness()
     src, dst = hs.peer(WEAK_PIN, "alice"), hd.peer(WEAK_PIN, "bob")
     dport, t, _ = start_dest(dst)

@@ -8,7 +8,7 @@ from typing import Optional, Tuple
 
 from cryptography.exceptions import InvalidTag
 
-from . import keys as K
+from . import kdf as K
 
 T_HELLO, T_AUTH, T_DATA, T_BYE, T_UDP = 1, 2, 3, 4, 5
 MAX_FRAME = 4 * 1024 * 1024
