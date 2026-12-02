@@ -14,11 +14,11 @@ from .keys import passphrase_warning
 from .peer import DEFAULT_PORT, Peer, VoiceMessage
 from .relay import MODES, InspectionRelay, shannon_entropy
 
-C = {"bg": "#0e0f13", "card": "#15161b", "field": "#1d1f25", "button": "#24262d",
-     "hover": "#2d3038", "border": "#26272d", "fg": "#ececef", "secondary": "#a3a6af",
-     "muted": "#7f838d", "faint": "#5c606a", "ink": "#0b0d11"}
-ACCENT = "#3cc9b5"
-GOOD, BAD, WARN, MUTED = "#4cc38a", "#e5484d", "#e5a33b", C["muted"]
+C = {"bg": "#04070a", "card": "#0a1310", "field": "#0c1a12", "button": "#0f2417",
+     "hover": "#163a22", "border": "#1d5230", "fg": "#9effb0", "secondary": "#4fd977",
+     "muted": "#34a257", "faint": "#2a6640", "ink": "#04070a"}
+ACCENT = "#39ff14"
+GOOD, BAD, WARN, MUTED = "#39ff14", "#ff4d4d", "#ffd23b", C["muted"]
 ACCENTS = {"peer": ACCENT, "relay": ACCENT, "lab": ACCENT}
 MAC = sys.platform == "darwin"
 WIN = sys.platform == "win32"
@@ -42,45 +42,45 @@ def _dpi_aware() -> None:
 
 
 def apply_theme(root) -> None:
-    fam = tkfont.nametofont("TkDefaultFont").actual("family")
-    base = 12 if MAC else 10
+    fam = MONO[0]
+    base = MONO[1] + 1
     F.update(base=(fam, base), small=(fam, base - 1), bold=(fam, base, "bold"),
-             section=(fam, base), title=(fam, base + 5),
-             value=(fam, base + 8), mono=MONO, mono_small=(MONO[0], MONO[1] - 1),
-             timer=(MONO[0], base + 8))
+             section=(fam, base, "bold"), title=(fam, base + 6, "bold"),
+             value=(fam, base + 8, "bold"), mono=MONO, mono_small=(MONO[0], MONO[1] - 1),
+             timer=(MONO[0], base + 8, "bold"))
     st = ttk.Style(root)
     st.theme_use("clam")
     root.configure(bg=C["bg"])
     st.configure(".", background=C["bg"], foreground=C["fg"], fieldbackground=C["field"],
                  bordercolor=C["border"], lightcolor=C["field"], darkcolor=C["field"],
                  troughcolor=C["field"], focuscolor=C["hover"], selectbackground=C["hover"],
-                 selectforeground=C["fg"], insertcolor=C["fg"], arrowcolor=C["muted"], font=F["base"])
+                 selectforeground=C["fg"], insertcolor=ACCENT, arrowcolor=ACCENT, font=F["base"])
     st.configure("TFrame", background=C["bg"])
     st.configure("Card.TFrame", background=C["card"])
     st.configure("TLabel", background=C["bg"])
-    st.configure("Title.TLabel", font=F["title"])
+    st.configure("Title.TLabel", font=F["title"], foreground=ACCENT)
     st.configure("Sub.TLabel", foreground=C["secondary"], font=F["small"])
     st.configure("Card.TLabel", background=C["card"])
     st.configure("Label.Card.TLabel", background=C["card"], foreground=C["secondary"], font=F["small"])
     st.configure("Muted.Card.TLabel", background=C["card"], foreground=C["muted"], font=F["small"])
-    st.configure("Section.Card.TLabel", background=C["card"], foreground=C["fg"], font=F["section"])
-    st.configure("Value.Card.TLabel", background=C["card"], font=F["value"])
-    st.configure("Timer.Card.TLabel", background=C["card"], font=F["timer"])
-    flat = dict(bordercolor=C["border"], lightcolor=C["button"], darkcolor=C["button"], relief="flat")
-    st.configure("TButton", background=C["button"], padding=(16, 4), **flat)
+    st.configure("Section.Card.TLabel", background=C["card"], foreground=ACCENT, font=F["section"])
+    st.configure("Value.Card.TLabel", background=C["card"], foreground=C["fg"], font=F["value"])
+    st.configure("Timer.Card.TLabel", background=C["card"], foreground=ACCENT, font=F["timer"])
+    flat = dict(bordercolor=C["border"], lightcolor=C["border"], darkcolor=C["border"], relief="flat")
+    st.configure("TButton", background=C["button"], foreground=C["fg"], padding=(16, 4), **flat)
     st.map("TButton", background=[("disabled", C["field"]), ("pressed", C["hover"]), ("active", C["hover"])],
-           foreground=[("disabled", C["faint"])], lightcolor=[("active", C["hover"])],
-           darkcolor=[("active", C["hover"])])
-    st.configure("TEntry", padding=4, lightcolor=C["field"], darkcolor=C["field"])
+           foreground=[("disabled", C["faint"]), ("active", ACCENT)],
+           bordercolor=[("active", ACCENT)], lightcolor=[("active", ACCENT)], darkcolor=[("active", ACCENT)])
+    st.configure("TEntry", padding=4, lightcolor=C["border"], darkcolor=C["border"], foreground=C["fg"])
     st.map("TEntry", fieldbackground=[("disabled", C["card"])], foreground=[("disabled", C["faint"])],
            bordercolor=[("disabled", C["border"])])
-    st.configure("TCombobox", background=C["button"], padding=4, lightcolor=C["field"], darkcolor=C["field"])
+    st.configure("TCombobox", background=C["button"], padding=4, lightcolor=C["border"], darkcolor=C["border"])
     st.map("TCombobox", fieldbackground=[("readonly", C["field"])], foreground=[("readonly", C["fg"])],
            selectbackground=[("readonly", C["field"])], selectforeground=[("readonly", C["fg"])],
            background=[("active", C["hover"])])
     st.configure("Vertical.TScrollbar", background=C["button"], troughcolor=C["field"],
                  bordercolor=C["field"], lightcolor=C["button"], darkcolor=C["button"],
-                 arrowcolor=C["muted"], relief="flat", gripcount=0)
+                 arrowcolor=ACCENT, relief="flat", gripcount=0)
     st.map("Vertical.TScrollbar", background=[("active", C["hover"])])
     rows = tkfont.Font(font=F["base"]).metrics("linespace")
     st.configure("Treeview", background=C["field"], fieldbackground=C["field"], borderwidth=0,
@@ -90,11 +90,11 @@ def apply_theme(root) -> None:
     st.map("Treeview", background=[("selected", C["hover"])])
     st.map("Treeview.Heading", background=[("active", C["card"])])
     for opt, val in (("*Listbox.background", C["field"]), ("*Listbox.foreground", C["fg"]),
-                     ("*Listbox.selectBackground", C["hover"]), ("*Listbox.selectForeground", C["fg"]),
+                     ("*Listbox.selectBackground", C["hover"]), ("*Listbox.selectForeground", ACCENT),
                      ("*Listbox.relief", "flat"), ("*Listbox.borderWidth", 0),
                      ("*Listbox.highlightThickness", 0), ("*Listbox.activeStyle", "none"),
                      ("*Text.background", C["field"]), ("*Text.foreground", C["fg"]),
-                     ("*Text.insertBackground", C["fg"]), ("*Text.relief", "flat"),
+                     ("*Text.insertBackground", ACCENT), ("*Text.relief", "flat"),
                      ("*Text.borderWidth", 0), ("*Text.highlightThickness", 0),
                      ("*Text.selectBackground", C["hover"]), ("*Toplevel.background", C["bg"]),
                      ("*TCombobox*Listbox.background", C["field"]),
@@ -108,7 +108,7 @@ def _accent_styles(root, key: str) -> str:
     st = ttk.Style(root)
     k = key.capitalize()
     for name, colour in ((f"{k}.Accent.TButton", acc), (f"{k}.Danger.TButton", BAD)):
-        st.configure(name, background=colour, foreground=C["ink"], font=F["base"], padding=(20, 6),
+        st.configure(name, background=colour, foreground=C["ink"], font=F["bold"], padding=(20, 6),
                      bordercolor=colour, lightcolor=colour, darkcolor=colour)
         hi = _mix(colour, "#ffffff", 0.18)
         st.map(name, background=[("disabled", C["field"]), ("pressed", _mix(colour, "#000000", 0.15)),
@@ -118,17 +118,17 @@ def _accent_styles(root, key: str) -> str:
                lightcolor=[("disabled", C["field"]), ("active", hi)],
                darkcolor=[("disabled", C["field"]), ("active", hi)])
     sel = C["hover"]
-    st.configure(f"{k}.Seg.Toolbutton", background=C["field"], foreground=C["secondary"], padding=(16, 4),
-                 anchor="center", bordercolor=C["border"], lightcolor=C["field"], darkcolor=C["field"])
+    st.configure(f"{k}.Seg.Toolbutton", background=C["field"], foreground=C["muted"], padding=(16, 4),
+                 anchor="center", bordercolor=C["border"], lightcolor=C["border"], darkcolor=C["border"])
     st.map(f"{k}.Seg.Toolbutton", background=[("selected", sel), ("active", C["button"])],
-           foreground=[("selected", C["fg"])], bordercolor=[("selected", _mix(C["fg"], C["card"], 0.75))],
-           lightcolor=[("selected", sel)], darkcolor=[("selected", sel)])
+           foreground=[("selected", acc), ("active", C["fg"])], bordercolor=[("selected", acc)],
+           lightcolor=[("selected", acc)], darkcolor=[("selected", acc)])
     st.configure(f"{k}.TEntry")
     st.map(f"{k}.TEntry", bordercolor=[("focus", acc), ("disabled", C["border"])],
            fieldbackground=[("disabled", C["card"])], foreground=[("disabled", C["faint"])])
     st.configure(f"{k}.TCheckbutton", background=C["card"], foreground=C["secondary"], font=F["small"],
                  indicatorcolor=C["field"], indicatorbackground=C["field"])
-    st.map(f"{k}.TCheckbutton", indicatorcolor=[("selected", C["secondary"])], background=[("active", C["card"])])
+    st.map(f"{k}.TCheckbutton", indicatorcolor=[("selected", acc)], background=[("active", C["card"])])
     return k
 
 
@@ -144,12 +144,6 @@ class _ScrolledText(scrolledtext.ScrolledText):
         self.frame.configure(bg=C["field"])
 
 
-def _round_rect(cv, x1, y1, x2, y2, r, **kw):
-    pts = [x1 + r, y1, x2 - r, y1, x2, y1, x2, y1 + r, x2, y2 - r, x2, y2,
-           x2 - r, y2, x1 + r, y2, x1, y2, x1, y2 - r, x1, y1 + r, x1, y1]
-    return cv.create_polygon(pts, smooth=True, **kw)
-
-
 class Pill(tk.Canvas):
     def __init__(self, master, bg=C["bg"]):
         self.font = tkfont.Font(font=F["small"])
@@ -160,35 +154,34 @@ class Pill(tk.Canvas):
     def set(self, text: str, colour: str) -> None:
         self.delete("all")
         h = self.h
-        self.configure(width=self.font.measure(text) + 20)
-        self.create_oval(2, h / 2 - 4, 10, h / 2 + 4, fill=colour, outline="")
-        self.create_text(18, h / 2, text=text, anchor="w", fill=C["fg"], font=self.font)
+        label = f"[ {text} ]"
+        self.configure(width=self.font.measure(label) + 26)
+        self.create_rectangle(4, h / 2 - 4, 11, h / 2 + 3, fill=colour, outline="")
+        self.create_text(20, h / 2, text=label, anchor="w", fill=C["fg"], font=self.font)
 
 
 class LevelMeter(tk.Canvas):
-    PATTERN = (0.36, 0.73, 1.0, 0.64, 0.27, 0.5, 0.86, 0.45)
-
-    def __init__(self, master, accent, bars=24, height=20):
-        super().__init__(master, width=bars * 6, height=height, bg=C["card"], highlightthickness=0, bd=0)
+    def __init__(self, master, accent, bars=20, height=20):
+        super().__init__(master, width=bars * 7, height=height, bg=C["card"], highlightthickness=0, bd=0)
         self.bars, self.h, self.accent = bars, height, accent
         self.set(0)
 
     def set(self, level: float) -> None:
         self.delete("all")
         lit = round(max(0.0, min(1.0, level)) * self.bars)
-        colour = self.accent if level < 0.65 else (WARN if level < 0.9 else BAD)
         for i in range(self.bars):
-            hgt = max(4, self.PATTERN[i % len(self.PATTERN)] * self.h)
-            x, y = i * 6 + 1.5, self.h / 2
-            self.create_line(x, y - hgt / 2, x, y + hgt / 2, width=3, capstyle="round",
-                             fill=colour if i < lit else C["button"])
+            on = i < lit
+            frac = i / self.bars
+            colour = self.accent if frac < 0.65 else (WARN if frac < 0.9 else BAD)
+            x = i * 7 + 1
+            self.create_rectangle(x, 3, x + 5, self.h - 3, fill=colour if on else C["button"], outline="")
 
 
 def _logo(master, accent):
     cv = tk.Canvas(master, width=36, height=36, bg=C["bg"], highlightthickness=0, bd=0)
-    _round_rect(cv, 0, 0, 36, 36, 10, fill=accent, outline="")
-    for x, hgt in ((8, 8), (13, 16), (18, 20), (23, 12), (28, 6)):
-        cv.create_line(x, 18 - hgt / 2, x, 18 + hgt / 2, fill=C["ink"], width=3, capstyle="round")
+    cv.create_rectangle(1, 1, 34, 34, outline=accent, width=2)
+    cv.create_text(8, 19, text=">", anchor="w", fill=accent, font=(MONO[0], 15, "bold"))
+    cv.create_rectangle(20, 15, 29, 23, fill=accent, outline="")
     return cv
 
 
@@ -198,7 +191,7 @@ def _header(master, accent, subtitle):
     _logo(h, accent).pack(side="left")
     t = ttk.Frame(h, padding=(12, 0, 0, 0))
     t.pack(side="left")
-    ttk.Label(t, text="SecureVoice", style="Title.TLabel").pack(anchor="w")
+    ttk.Label(t, text="secure_voice", style="Title.TLabel").pack(anchor="w")
     ttk.Label(t, text=subtitle, style="Sub.TLabel").pack(anchor="w")
     pill = Pill(h)
     pill.pack(side="right")
@@ -212,7 +205,7 @@ def _card(master, title, fill="x", expand=False, pady=(0, 12), padding=(16, 12, 
     inner = ttk.Frame(outer, style="Card.TFrame", padding=padding)
     inner.pack(fill="both", expand=True)
     if title:
-        ttk.Label(inner, text=title, style="Section.Card.TLabel").pack(anchor="w", pady=(0, 8))
+        ttk.Label(inner, text="> " + title.upper(), style="Section.Card.TLabel").pack(anchor="w", pady=(0, 8))
     return inner
 
 
@@ -220,7 +213,7 @@ def _tile(master, title, accent):
     f = tk.Frame(master, bg=C["card"], highlightthickness=1, highlightbackground=C["border"], bd=0)
     inner = ttk.Frame(f, style="Card.TFrame", padding=(16, 12))
     inner.pack(fill="both", expand=True)
-    ttk.Label(inner, text=title, style="Label.Card.TLabel").pack(anchor="w")
+    ttk.Label(inner, text=title.upper(), style="Label.Card.TLabel").pack(anchor="w")
     val = ttk.Label(inner, text="-", style="Value.Card.TLabel")
     val.pack(anchor="w", pady=(4, 0))
     note = ttk.Label(inner, text="", style="Muted.Card.TLabel")
@@ -310,7 +303,7 @@ class PeerApp(_QueuedApp):
 
     def __init__(self, root: tk.Tk):
         super().__init__(root)
-        root.title("SecureVoice - Peer")
+        root.title("secure_voice :: peer")
         self.k = _accent_styles(root, "peer")
         self.accent = ACCENTS["peer"]
         self.peer = None
@@ -324,8 +317,8 @@ class PeerApp(_QueuedApp):
 
     def _build(self):
         k = self.k
-        self.pill = _header(self.root, self.accent, f"Peer · encrypted voice messages · this laptop {local_ip()}")
-        self.pill.set("Not connected", MUTED)
+        self.pill = _header(self.root, self.accent, f"peer · encrypted voice · node {local_ip()}")
+        self.pill.set("offline", MUTED)
 
         conn = _card(self.root, "Connection")
         g = ttk.Frame(conn, style="Card.TFrame")
@@ -359,15 +352,15 @@ class PeerApp(_QueuedApp):
         self.host_hint = ttk.Label(g, text="", style="Muted.Card.TLabel")
         self.host_hint.grid(row=2, column=2, columnspan=2, sticky="w")
         label("Shared PIN", 3)
-        self.pass_entry = ttk.Entry(g, textvariable=self.passphrase, style=f"{k}.TEntry", show="•")
+        self.pass_entry = ttk.Entry(g, textvariable=self.passphrase, style=f"{k}.TEntry", show="*")
         self.pass_entry.grid(row=3, column=1, columnspan=2, sticky="we")
         ttk.Checkbutton(g, text="Show", variable=self.show_pass, style=f"{k}.TCheckbutton",
-                        command=lambda: self.pass_entry.configure(show="" if self.show_pass.get() else "•")
+                        command=lambda: self.pass_entry.configure(show="" if self.show_pass.get() else "*")
                         ).grid(row=3, column=3, sticky="w", padx=(12, 0))
         self._role_changed()
 
         pipe = _card(self.root, "Encryption")
-        ttk.Label(pipe, text="Shared PIN → PBKDF2 key stretching → AES-256-GCM (one authenticated cipher)",
+        ttk.Label(pipe, text="shared PIN -> PBKDF2 key stretching -> AES-256-GCM (one authenticated cipher)",
                   style="Muted.Card.TLabel").pack(anchor="w", pady=(0, 8))
         row = ttk.Frame(pipe, style="Card.TFrame")
         row.pack(fill="x")
@@ -380,7 +373,7 @@ class PeerApp(_QueuedApp):
         n.pack(side="left")
         tk.Label(head, text="AES-256-GCM", bg=C["field"], fg=C["secondary"],
                  font=F["small"]).pack(side="left", padx=(8, 0))
-        v = tk.Label(chip, text="Waiting for a session", bg=C["field"], fg=C["muted"],
+        v = tk.Label(chip, text="waiting for a session", bg=C["field"], fg=C["muted"],
                      font=F["mono_small"], anchor="w")
         v.pack(fill="x", padx=12, pady=(4, 8))
         self.chips.append((chip, n, v))
@@ -388,19 +381,19 @@ class PeerApp(_QueuedApp):
         voice = _card(self.root, "Voice messages")
         vr = ttk.Frame(voice, style="Card.TFrame")
         vr.pack(fill="x")
-        self.rec_btn = ttk.Button(vr, text="●  Record", style=f"{k}.Accent.TButton", width=14,
+        self.rec_btn = ttk.Button(vr, text="● REC", style=f"{k}.Accent.TButton", width=14,
                                   command=self.toggle_record, state="disabled")
         self.rec_btn.pack(side="left")
-        self.call_btn = ttk.Button(vr, text="📞  Call", width=12, command=self.toggle_call, state="disabled")
+        self.call_btn = ttk.Button(vr, text="▸ CALL", width=12, command=self.toggle_call, state="disabled")
         self.call_btn.pack(side="left", padx=(8, 0))
         self.timer = ttk.Label(vr, text="00:00", style="Timer.Card.TLabel")
         self.timer.pack(side="left", padx=(16, 12))
         self.meter = LevelMeter(vr, self.accent)
         self.meter.pack(side="left")
-        self.file_btn = ttk.Button(vr, text="Send WAV file…", command=self.send_file, state="disabled")
+        self.file_btn = ttk.Button(vr, text="Load WAV…", command=self.send_file, state="disabled")
         self.file_btn.pack(side="right")
 
-        ttk.Label(voice, text="Received", style="Label.Card.TLabel").pack(anchor="w", pady=(16, 8))
+        ttk.Label(voice, text="Inbox", style="Label.Card.TLabel").pack(anchor="w", pady=(16, 8))
         ir = ttk.Frame(voice, style="Card.TFrame")
         ir.pack(fill="both", expand=True)
         wrap, self.inbox = _listbox(ir, 3)
@@ -408,10 +401,10 @@ class PeerApp(_QueuedApp):
         self.inbox.bind("<Double-Button-1>", lambda e: self.play_selected())
         btns = ttk.Frame(ir, style="Card.TFrame")
         btns.pack(side="left", padx=(12, 0), anchor="n")
-        ttk.Button(btns, text="▶  Play", command=self.play_selected).pack(fill="x")
-        ttk.Button(btns, text="■  Stop", command=audio.stop_playback).pack(fill="x", pady=(8, 0))
+        ttk.Button(btns, text="▸ PLAY", command=self.play_selected).pack(fill="x")
+        ttk.Button(btns, text="■ STOP", command=audio.stop_playback).pack(fill="x", pady=(8, 0))
 
-        act = _card(self.root, "Activity", fill="both", expand=True, pady=(0, 16))
+        act = _card(self.root, "Activity log", fill="both", expand=True, pady=(0, 16))
         self.log = self._make_log(act, height=3)
         self.log.pack(fill="both", expand=True)
         self.root.protocol("WM_DELETE_WINDOW", self.quit)
@@ -430,7 +423,7 @@ class PeerApp(_QueuedApp):
 
     def _set_chips(self, lk):
         if lk is None:
-            values = ["Waiting for a session"]
+            values = ["waiting for a session"]
         else:
             values = [f"256-bit key · id {hashlib.sha256(lk.aes).hexdigest()[:8].upper()}"]
         for (chip, n, v), text in zip(self.chips, values):
@@ -464,7 +457,7 @@ class PeerApp(_QueuedApp):
                          on_stream=lambda b: self.player.feed(b))
         self.start_btn.configure(state="disabled")
         role, host = self.role.get(), self.host.get().strip()
-        self.pill.set("Waiting for peer…" if role == "listen" else "Connecting…", WARN)
+        self.pill.set("waiting for peer…" if role == "listen" else "connecting…", WARN)
 
         def run():
             try:
@@ -479,21 +472,21 @@ class PeerApp(_QueuedApp):
         threading.Thread(target=run, daemon=True).start()
 
     def _on_connected(self):
-        self.pill.set(f"Secure · {self.peer.channel.peer_name}", GOOD)
+        self.pill.set(f"secure · {self.peer.channel.peer_name}", GOOD)
         self._set_chips(self.peer.channel.layer_keys)
         self.rec_btn.configure(state="normal")
         self.call_btn.configure(state="normal")
         self.file_btn.configure(state="normal")
 
     def _on_closed(self, err):
-        self.pill.set("Connection failed" if err else "Disconnected", BAD if err else MUTED)
+        self.pill.set("connection failed" if err else "disconnected", BAD if err else MUTED)
         self._set_chips(None)
         if self.in_call:
             self._end_call()
         if self.rec_start is not None:
             self.recorder.stop()
             self.rec_start = None
-            self.rec_btn.configure(text="●  Record", style=f"{self.k}.Accent.TButton")
+            self.rec_btn.configure(text="● REC", style=f"{self.k}.Accent.TButton")
         self.rec_btn.configure(state="disabled")
         self.call_btn.configure(state="disabled")
         self.file_btn.configure(state="disabled")
@@ -513,10 +506,10 @@ class PeerApp(_QueuedApp):
                 self._end_call()
                 return
             self.in_call = True
-            self.call_btn.configure(text="■  End call", style=f"{self.k}.Danger.TButton")
+            self.call_btn.configure(text="■ END CALL", style=f"{self.k}.Danger.TButton")
             self.rec_btn.configure(state="disabled")
             self.file_btn.configure(state="disabled")
-            self.pill.set(f"On call · {self.peer.channel.peer_name}", GOOD)
+            self.pill.set(f"on call · {self.peer.channel.peer_name}", GOOD)
             self._call_tick()
         else:
             self._end_call()
@@ -531,11 +524,11 @@ class PeerApp(_QueuedApp):
             self.peer.stop_call()
         self.player.stop()
         self.meter.set(0)
-        self.call_btn.configure(text="📞  Call", style="TButton")
+        self.call_btn.configure(text="▸ CALL", style="TButton")
         if self.peer and self.peer.channel:
             self.rec_btn.configure(state="normal")
             self.file_btn.configure(state="normal")
-            self.pill.set(f"Secure · {self.peer.channel.peer_name}", GOOD)
+            self.pill.set(f"secure · {self.peer.channel.peer_name}", GOOD)
 
     def _call_tick(self):
         if self.in_call:
@@ -550,14 +543,14 @@ class PeerApp(_QueuedApp):
                 messagebox.showerror("Microphone", str(e))
                 return
             self.rec_start = time.time()
-            self.rec_btn.configure(text="■  Stop & Send", style=f"{self.k}.Danger.TButton")
+            self.rec_btn.configure(text="■ STOP & SEND", style=f"{self.k}.Danger.TButton")
             self.timer.configure(foreground=BAD)
             self._tick()
         else:
             pcm = self.recorder.stop()
             self.rec_start = None
-            self.rec_btn.configure(text="●  Record", style=f"{self.k}.Accent.TButton")
-            self.timer.configure(foreground=C["fg"])
+            self.rec_btn.configure(text="● REC", style=f"{self.k}.Accent.TButton")
+            self.timer.configure(foreground=ACCENT)
             self.meter.set(0)
             self._send(pcm, audio.SAMPLE_RATE, audio.CHANNELS, audio.SAMPLE_WIDTH)
 
@@ -618,7 +611,7 @@ MODE_INFO = {
 class RelayApp(_QueuedApp):
     def __init__(self, root: tk.Tk):
         super().__init__(root)
-        root.title("SecureVoice - Man in the middle")
+        root.title("secure_voice :: man-in-the-middle")
         k = self.k = _accent_styles(root, "relay")
         self.accent = ACCENTS["relay"]
         self.relay = None
@@ -630,8 +623,8 @@ class RelayApp(_QueuedApp):
         self.fake_pcm_recorded = None
         self.fake_rate_recorded = audio.SAMPLE_RATE
         self._alerted = -1
-        self.pill = _header(root, self.accent, f"Man in the middle · inspection relay · this laptop {local_ip()}")
-        self.pill.set("Idle", MUTED)
+        self.pill = _header(root, self.accent, f"man-in-the-middle · inspection relay · node {local_ip()}")
+        self.pill.set("idle", MUTED)
 
         cfg = _card(root, "Relay settings")
         g = ttk.Frame(cfg, style="Card.TFrame")
@@ -662,7 +655,7 @@ class RelayApp(_QueuedApp):
         self.fake_path = tk.StringVar()
         self.fake_entry = ttk.Entry(fake, textvariable=self.fake_path, style=f"{k}.TEntry")
         self.fake_entry.pack(side="left", fill="x", expand=True)
-        self.fake_rec_btn = ttk.Button(fake, text="●  Record", width=12, command=self.toggle_fake_record)
+        self.fake_rec_btn = ttk.Button(fake, text="● REC", width=12, command=self.toggle_fake_record)
         self.fake_rec_btn.pack(side="left", padx=(8, 0))
         self.fake_timer = ttk.Label(fake, text="", style="Muted.Card.TLabel")
         self.fake_timer.pack(side="left", padx=(8, 0))
@@ -672,9 +665,9 @@ class RelayApp(_QueuedApp):
         self.voice_btn.pack(side="left", padx=(8, 0))
         foot = ttk.Frame(cfg, style="Card.TFrame")
         foot.pack(fill="x", pady=(12, 0))
-        self.btn = ttk.Button(foot, text="Start relay", style=f"{k}.Accent.TButton", command=self.start)
+        self.btn = ttk.Button(foot, text="▸ START RELAY", style=f"{k}.Accent.TButton", command=self.start)
         self.btn.pack(side="right")
-        self.stop_btn = ttk.Button(foot, text="Stop relay", command=self.stop_relay, state="disabled")
+        self.stop_btn = ttk.Button(foot, text="■ STOP", command=self.stop_relay, state="disabled")
         self.stop_btn.pack(side="right", padx=(0, 8))
         ttk.Label(foot, text="One mode per run - stop the relay to switch mode",
                   style="Muted.Card.TLabel").pack(side="left")
@@ -699,14 +692,14 @@ class RelayApp(_QueuedApp):
         self.heard.bind("<Double-Button-1>", lambda e: self.play_intercepted())
         hb = ttk.Frame(hr, style="Card.TFrame")
         hb.pack(side="left", padx=(12, 0), anchor="n")
-        ttk.Button(hb, text="▶  Noise", command=self.play_intercepted).pack(fill="x")
-        self.decrypt_btn = ttk.Button(hb, text="▶  Decrypted", command=self.play_recovered, state="disabled")
+        ttk.Button(hb, text="▸ NOISE", command=self.play_intercepted).pack(fill="x")
+        self.decrypt_btn = ttk.Button(hb, text="▸ DECRYPT", command=self.play_recovered, state="disabled")
         self.decrypt_btn.pack(fill="x", pady=(8, 0))
-        self.listen_btn = ttk.Button(hb, text="🎧  Listen call", command=self.toggle_listen, state="disabled")
+        self.listen_btn = ttk.Button(hb, text="▸ LISTEN CALL", command=self.toggle_listen, state="disabled")
         self.listen_btn.pack(fill="x", pady=(8, 0))
-        ttk.Button(hb, text="■  Stop", command=audio.stop_playback).pack(fill="x", pady=(8, 0))
+        ttk.Button(hb, text="■ STOP", command=audio.stop_playback).pack(fill="x", pady=(8, 0))
 
-        act = _card(root, "Activity", fill="both", expand=True, pady=(0, 16))
+        act = _card(root, "Activity log", fill="both", expand=True, pady=(0, 16))
         self.log = self._make_log(act, height=4)
         self.log.pack(fill="both", expand=True)
         self._refresh()
@@ -741,13 +734,13 @@ class RelayApp(_QueuedApp):
                 messagebox.showerror("Microphone", str(e))
                 return
             self.rec_start = time.time()
-            self.fake_rec_btn.configure(text="■  Stop & inject" if self._live_forge() else "■  Stop")
+            self.fake_rec_btn.configure(text="■ STOP & INJECT" if self._live_forge() else "■ STOP")
             self.fake_timer.configure(foreground=BAD)
             self._fake_tick()
         else:
             pcm = self.recorder.stop()
             self.rec_start = None
-            self.fake_rec_btn.configure(text="●  Record")
+            self.fake_rec_btn.configure(text="● REC")
             secs = len(pcm) / (audio.SAMPLE_RATE * audio.SAMPLE_WIDTH)
             if self._live_forge():
                 r = self.relay
@@ -811,22 +804,22 @@ class RelayApp(_QueuedApp):
             if transmitting and detections != self._alerted:
                 self._alerted = detections
                 self.post(self._append, self.log,
-                          "[relay] ⚠ source detected and intercepted - press ●  Record to capture "
+                          "[relay] ⚠ source detected and intercepted - press ● REC to capture "
                           "your fake, then stop to inject it")
             if getattr(r, "cracking", False):
                 pct = int(r.crack_tries * 100 / max(r.crack_total, 1))
-                self.pill.set(f"Brute-forcing… {pct}%  ({r.crack_tries:,}/{r.crack_total:,})", WARN)
+                self.pill.set(f"brute-forcing… {pct}%  ({r.crack_tries:,}/{r.crack_total:,})", WARN)
             elif transmitting:
-                self.pill.set("Source sending - record & inject!", BAD)
+                self.pill.set("source sending - record & inject!", BAD)
             elif getattr(r, "injections", 0):
                 n = r.injections
-                self.pill.set(f"Fake injected ×{n} · PIN {r.cracked_pin}", WARN)
+                self.pill.set(f"fake injected x{n} · PIN {r.cracked_pin}", WARN)
             elif r.cracked_pin:
-                self.pill.set(f"Cracked · PIN {r.cracked_pin}", WARN)
+                self.pill.set(f"cracked · PIN {r.cracked_pin}", WARN)
             elif r.done.is_set():
-                self.pill.set("Finished", MUTED)
+                self.pill.set("finished", MUTED)
             elif items:
-                self.pill.set(f"Intercepting · {self.mode.get()}", WARN)
+                self.pill.set(f"intercepting · {self.mode.get()}", WARN)
         self.root.after(700, self._refresh)
 
     def play_intercepted(self):
@@ -852,7 +845,7 @@ class RelayApp(_QueuedApp):
                 return
             r.on_udp_audio = lambda d, pcm: self.udp_player.feed(pcm, track=d)
             self.listening = True
-            self.listen_btn.configure(text="■  Stop listening")
+            self.listen_btn.configure(text="■ STOP LISTENING")
             self.post(self._append, self.log, "[relay] listening to the live call (decrypted in real time)…")
         else:
             self._stop_listen()
@@ -862,7 +855,7 @@ class RelayApp(_QueuedApp):
         if self.relay:
             self.relay.on_udp_audio = lambda d, pcm: None
         self.udp_player.stop()
-        self.listen_btn.configure(text="🎧  Listen call")
+        self.listen_btn.configure(text="▸ LISTEN CALL")
 
     def play_recovered(self):
         r = self.relay
@@ -870,7 +863,7 @@ class RelayApp(_QueuedApp):
             return
         self.post(self._append, self.log, "[relay] brute-forcing the PIN and decrypting…")
         if not r.recovered:
-            self.post(self.pill.set, "Brute-forcing…", WARN)
+            self.post(self.pill.set, "brute-forcing…", WARN)
 
         def work():
             recovered = r.recover_all()
@@ -888,7 +881,7 @@ class RelayApp(_QueuedApp):
         fake_pcm, fake_rate = None, 16000
         if mode == "forge":
             if self.rec_start is not None:
-                messagebox.showerror("Fake recording", "Finish the recording first (press ■ Stop).")
+                messagebox.showerror("Fake recording", "Finish the recording first (press ■ STOP).")
                 return
             self._alerted = -1
             path = self.fake_path.get()
@@ -913,14 +906,14 @@ class RelayApp(_QueuedApp):
         self.stop_btn.configure(state="normal")
         for rb in self.mode_btns:
             rb.configure(state="disabled")
-        self.pill.set(f"Listening on :{self.lport.get()}", WARN)
+        self.pill.set(f"listening on :{self.lport.get()}", WARN)
 
         def run():
             try:
                 relay.serve_once()
             except Exception as e:
                 self.post(self._append, self.log, f"[relay] error: {e}")
-                self.post(self.pill.set, "Error", BAD)
+                self.post(self.pill.set, "error", BAD)
             self.post(self._relay_stopped)
         threading.Thread(target=run, daemon=True).start()
 
