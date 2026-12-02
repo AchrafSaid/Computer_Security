@@ -6,10 +6,10 @@ import threading
 
 from cryptography.exceptions import InvalidTag
 
-from securevoice import keys as K
-from securevoice import protocol as P
-from securevoice.crypto_layers import AESLayer
-from securevoice.relay import shannon_entropy
+from mimic import keys as K
+from mimic import protocol as P
+from mimic.crypto_layers import AESLayer
+from mimic.relay import shannon_entropy
 
 SAMPLES = [b"", b"A", b"HELLO WORLD", bytes(range(256)), os.urandom(5000)]
 
@@ -69,7 +69,7 @@ def test_passphrase_warning():
 
 
 def test_brute_force_recovers_weak_pin():
-    from securevoice.analysis import brute_force_passphrase, pin_candidates
+    from mimic.analysis import brute_force_passphrase, pin_candidates
     name_i, name_r = "alice", "bob"
     ni, nr = os.urandom(16), os.urandom(16)
     akey, transcript, lk = P.recompute_session("7391", name_i, name_r, ni, nr)
@@ -139,7 +139,7 @@ def test_parse_frames_partial():
 
 
 def test_splice_voice_rearranges_sender_audio():
-    from securevoice.analysis import splice_voice
+    from mimic.analysis import splice_voice
     import numpy as np
     seg = lambda v, n: np.full(n, v, dtype="<i2")
     sil = seg(0, 3200)
@@ -153,7 +153,7 @@ def test_splice_voice_rearranges_sender_audio():
 
 def test_mix_pcm_sums_call_directions():
     import struct
-    from securevoice.audio import _mix_pcm
+    from mimic.audio import _mix_pcm
     a = struct.pack("<4h", 100, 200, 300, 400)
     b = struct.pack("<4h", 50, 50, 50, 50)
     assert struct.unpack("<4h", _mix_pcm([a, b], len(a))) == (150, 250, 350, 450)

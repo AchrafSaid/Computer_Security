@@ -132,7 +132,7 @@ WRONG_PASSPHRASE = ("authentication failed: the other side does not know the sam
 
 
 def _transcript(name_i: str, name_r: str, nonce_i: bytes, nonce_r: bytes) -> bytes:
-    h = hashlib.sha256(b"SECUREVOICE-PSK-v2")
+    h = hashlib.sha256(b"MIMIC-PSK-v2")
     for part in (name_i.encode(), name_r.encode(), nonce_i, nonce_r):
         h.update(len(part).to_bytes(4, "big") + part)
     return h.digest()

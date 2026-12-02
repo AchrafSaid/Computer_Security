@@ -5,8 +5,8 @@ import time
 
 import pytest
 
-from securevoice.peer import Peer
-from securevoice.relay import InspectionRelay
+from mimic.peer import Peer
+from mimic.relay import InspectionRelay
 
 RATE = 16000
 
@@ -131,7 +131,7 @@ def test_relay_observe_passes_through(ids):
 
 def test_relay_hears_noise_not_speech(ids):
     import numpy as np
-    from securevoice.relay import InspectionRelay, shannon_entropy
+    from mimic.relay import InspectionRelay, shannon_entropy
     hs, hd = Harness(), Harness()
     src, dst = hs.peer(ids[0], "alice"), hd.peer(ids[1], "bob")
     dport, t, _ = start_dest(dst)
@@ -207,7 +207,7 @@ def test_relay_forge_injects_fake():
 
 
 def test_relay_crack_reassembles_split_bursts():
-    from securevoice.relay import Intercepted
+    from mimic.relay import Intercepted
     hs, hd = Harness(), Harness()
     src, dst = hs.peer(WEAK_PIN, "alice"), hd.peer(WEAK_PIN, "bob")
     dport, t, _ = start_dest(dst)
@@ -540,7 +540,7 @@ def test_live_call_forge_takeover():
 
 
 def test_relay_recovers_each_message_once_from_many_bursts():
-    from securevoice.relay import Intercepted
+    from mimic.relay import Intercepted
     hs, hd = Harness(), Harness()
     src, dst = hs.peer(WEAK_PIN, "alice"), hd.peer(WEAK_PIN, "bob")
     dport, t, _ = start_dest(dst)

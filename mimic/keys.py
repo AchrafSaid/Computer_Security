@@ -23,7 +23,7 @@ def _hkdf(master: bytes, info: bytes, length: int) -> bytes:
 
 
 def auth_key(master: bytes) -> bytes:
-    return _hkdf(master, b"securevoice-v2|auth", 32)
+    return _hkdf(master, b"mimic-v2|auth", 32)
 
 
 def proof(key: bytes, role: bytes, transcript: bytes) -> bytes:
@@ -48,7 +48,7 @@ class LayerKeys:
 
 
 def derive_layer_keys(secret: bytes, context: bytes) -> LayerKeys:
-    return LayerKeys(_hkdf(secret, b"securevoice-v1|" + context, 32))
+    return LayerKeys(_hkdf(secret, b"mimic-v1|" + context, 32))
 
 
 def build_cipher(keys: LayerKeys) -> AESLayer:

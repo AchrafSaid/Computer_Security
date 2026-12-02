@@ -198,7 +198,7 @@ def _header(master, accent, subtitle):
     _logo(h, accent).pack(side="left")
     t = ttk.Frame(h, padding=(12, 0, 0, 0))
     t.pack(side="left")
-    ttk.Label(t, text="SecureVoice", style="Title.TLabel").pack(anchor="w")
+    ttk.Label(t, text="Mimic", style="Title.TLabel").pack(anchor="w")
     ttk.Label(t, text=subtitle, style="Sub.TLabel").pack(anchor="w")
     pill = Pill(h)
     pill.pack(side="right")
@@ -310,7 +310,7 @@ class PeerApp(_QueuedApp):
 
     def __init__(self, root: tk.Tk):
         super().__init__(root)
-        root.title("SecureVoice - Peer")
+        root.title("Mimic - Peer")
         self.k = _accent_styles(root, "peer")
         self.accent = ACCENTS["peer"]
         self.peer = None
@@ -618,7 +618,7 @@ MODE_INFO = {
 class RelayApp(_QueuedApp):
     def __init__(self, root: tk.Tk):
         super().__init__(root)
-        root.title("SecureVoice - Man in the middle")
+        root.title("Mimic - Man in the middle")
         k = self.k = _accent_styles(root, "relay")
         self.accent = ACCENTS["relay"]
         self.relay = None
