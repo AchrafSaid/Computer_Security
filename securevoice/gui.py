@@ -631,6 +631,10 @@ class RelayApp(_QueuedApp):
         self.fake_pcm_recorded = None
         self.fake_rate_recorded = audio.SAMPLE_RATE
         self._alerted = -1
+        self._last_frame_count = -1
+        self._recovering = False
+        self._shown_sig = None
+        self._showing_messages = False
         self.pill = _header(root, self.accent, f"Man in the middle · inspection relay · this laptop {local_ip()}")
         self.pill.set("Idle", MUTED)
 
@@ -785,14 +789,35 @@ class RelayApp(_QueuedApp):
         r = self.relay
         if r:
             items = list(r.intercepted)
-            if self.heard.size() != len(items) or (items and self._last_label != items[-1].label()):
+            if getattr(r, "_cracked", False) and not self._recovering:
+                fc = sum(m.frames for m in items) + sum(len(b) for b in getattr(r, "_udp_audio", {}).values())
+                if fc != self._last_frame_count:
+                    self._last_frame_count = fc
+                    self._recovering = True
+
+                    def _rec():
+                        try:
+                            r.recover_all()
+                        finally:
+                            self._recovering = False
+                    threading.Thread(target=_rec, daemon=True).start()
+            recovered = list(getattr(r, "recovered", []) or [])
+            self._showing_messages = bool(recovered)
+            if recovered:
+                rows = [f"  voice {i + 1}   {d}   {len(p) / 2 / rt:.1f} s"
+                        for i, (d, p, rt) in enumerate(recovered)]
+            else:
+                rows = ["  " + m.label() for m in items]
+            sig = tuple(rows)
+            if sig != self._shown_sig:
                 sel = self.heard.curselection()
                 self.heard.delete(0, "end")
-                for m in items:
-                    self.heard.insert("end", "  " + m.label())
+                for row in rows:
+                    self.heard.insert("end", row)
                 for i in sel:
-                    self.heard.selection_set(i)
-                self._last_label = items[-1].label() if items else ""
+                    if i < len(rows):
+                        self.heard.selection_set(i)
+                self._shown_sig = sig
             frames = sum(m.frames for m in items)
             size = sum(len(m.data) for m in items)
             self.tiles["frames"][0].configure(text=f"{frames:,}")
@@ -834,10 +859,11 @@ class RelayApp(_QueuedApp):
         self.root.after(700, self._refresh)
 
     def play_intercepted(self):
-        sel = self.heard.curselection()
-        if not self.relay or not self.relay.intercepted:
+        r = self.relay
+        if not r or not r.intercepted:
             return
-        m = self.relay.intercepted[sel[0] if sel else -1]
+        sel = self.heard.curselection()
+        m = r.intercepted[sel[0]] if (sel and not self._showing_messages) else r.intercepted[-1]
         self.post(self._append, self.log,
                   f"[relay] playing intercepted ciphertext as audio ({m.seconds():.1f}s) - "
                   "noise only, the speech cannot be recovered without the session key")
@@ -913,12 +939,15 @@ class RelayApp(_QueuedApp):
         self.post(self._append, self.log, "[relay] brute-forcing the PIN and decrypting…")
         if not r.recovered:
             self.post(self.pill.set, "Brute-forcing…", WARN)
+        sel = self.heard.curselection()
+        pick = sel[0] if (sel and self._showing_messages) else None
 
         def work():
             recovered = r.recover_all()
             if not recovered:
                 return
-            direction, pcm, rate = recovered[-1]
+            idx = pick if (pick is not None and pick < len(recovered)) else -1
+            direction, pcm, rate = recovered[idx]
             self.post(self._append, self.log,
                       f"[relay] playing the DECRYPTED real voice ({direction}, "
                       f"{len(pcm) / 2 / rate:.1f}s) - recovered with the cracked PIN {r.cracked_pin}")
@@ -951,6 +980,9 @@ class RelayApp(_QueuedApp):
             messagebox.showerror("Settings", str(e))
             return
         self.relay, self._last_label = relay, ""
+        self._last_frame_count = -1
+        self._shown_sig = None
+        self._showing_messages = False
         self.btn.configure(state="disabled")
         self.stop_btn.configure(state="normal")
         for rb in self.mode_btns:

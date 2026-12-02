@@ -537,3 +537,29 @@ def test_live_call_forge_takeover():
     assert sender_block not in got
     src.stop_call(); dst.stop_call()
     src.close(); dst.close()
+
+
+def test_relay_recovers_each_message_once_from_many_bursts():
+    from securevoice.relay import Intercepted
+    hs, hd = Harness(), Harness()
+    src, dst = hs.peer(WEAK_PIN, "alice"), hd.peer(WEAK_PIN, "bob")
+    dport, t, _ = start_dest(dst)
+    relay = InspectionRelay(0, "127.0.0.1", dport, "crack", capture_dir=None, on_log=lambda s: None)
+    ready = threading.Event()
+    threading.Thread(target=relay.serve_once, args=(ready,), daemon=True).start()
+    ready.wait(5)
+    src.connect("127.0.0.1", relay.listen_port); t.join(5)
+    m1 = tone(3.0, 300)
+    m2 = tone(2.0, 600)
+    src.send_voice(m1, RATE); assert wait_for(lambda: len(hd.voices) == 1)
+    src.send_voice(m2, RATE); assert wait_for(lambda: len(hd.voices) == 2)
+    src.close(); dst.close()
+    assert wait_for(lambda: relay.done.is_set(), 8)
+    frames = [f for m in relay.intercepted if m.direction == "A->B" for f in m.frames_data]
+    scattered = []
+    for fr in frames:
+        p = Intercepted("A->B"); p.frames_data = [fr]; p.data += fr[1]; scattered.append(p)
+    relay.intercepted, relay.recovered = scattered, []
+    a2b = [p for d, p, r in relay.recover_all() if d == "A->B"]
+    assert len(a2b) == 2, f"expected 2 messages, got {len(a2b)}"
+    assert m1 in a2b and m2 in a2b
