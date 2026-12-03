@@ -1,6 +1,7 @@
 import hashlib
 import os
 import queue
+import random
 import socket
 import sys
 import threading
@@ -837,6 +838,8 @@ class RelayApp(_QueuedApp):
             self.tiles[key] = (val, note)
         self.tiles["entropy"][1].configure(text="8.000 = random")
 
+        self._build_brute(parent)
+
         heard = _group(parent, "Intercepted voice", fill="both", expand=True)
         hr = ttk.Frame(heard, style="Panel.TFrame")
         hr.pack(fill="both", expand=True)
@@ -845,14 +848,132 @@ class RelayApp(_QueuedApp):
         self.heard.bind("<Double-Button-1>", lambda e: self.play_intercepted())
         hb = ttk.Frame(hr, style="Panel.TFrame")
         hb.pack(side="left", padx=(12, 0), anchor="n")
-        ttk.Button(hb, text="▶  Noise", command=self.play_intercepted).pack(fill="x")
-        self.decrypt_btn = ttk.Button(hb, text="▶  Decrypted", command=self.play_recovered, state="disabled")
-        self.decrypt_btn.pack(fill="x", pady=(8, 0))
-        self.listen_btn = ttk.Button(hb, text="🎧  Listen call", command=self.toggle_listen, state="disabled")
-        self.listen_btn.pack(fill="x", pady=(8, 0))
-        self.takeover_btn = ttk.Button(hb, text="🎤  Take over call", command=self.toggle_takeover, state="disabled")
-        self.takeover_btn.pack(fill="x", pady=(8, 0))
-        ttk.Button(hb, text="■  Stop", command=audio.stop_playback).pack(fill="x", pady=(8, 0))
+        self.play_btn = ttk.Button(hb, text="▶  Play", command=self.play_intercepted)
+        self.play_btn.pack(fill="x")
+        self.decrypt_btn = ttk.Button(hb, text="▶  Decrypted", command=self.play_recovered)
+        self.listen_btn = ttk.Button(hb, text="🎧  Listen call", command=self.toggle_listen)
+        self.takeover_btn = ttk.Button(hb, text="🎤  Take over call", command=self.toggle_takeover)
+        self.pb_stop_btn = ttk.Button(hb, text="■  Stop", command=audio.stop_playback)
+        self._intercept_btns = [self.decrypt_btn, self.listen_btn, self.takeover_btn, self.pb_stop_btn]
+
+    def _build_brute(self, parent):
+        """A hidden 'brute force' scene that appears when Decrypted is pressed and
+        animates the PIN search (real tries + recovered PIN) before the voice plays."""
+        self.brute_wrap = tk.Frame(parent, bg=C["bg"])
+        self.brute_wrap.pack(fill="x", pady=(0, 16))
+        bp = tk.Frame(self.brute_wrap, bg=C["panel"], highlightthickness=1,
+                      highlightbackground=WARN, highlightcolor=WARN)
+        self.brute_panel = bp
+        inner = ttk.Frame(bp, style="Panel.TFrame", padding=(20, 16))
+        inner.pack(fill="both", expand=True)
+        hdr = ttk.Frame(inner, style="Panel.TFrame")
+        hdr.pack(fill="x", pady=(0, 10))
+        ttk.Label(hdr, text="▸", style="SecChevron.TLabel").pack(side="left", padx=(0, 7))
+        ttk.Label(hdr, text="BRUTE FORCE", style="SecHead.TLabel").pack(side="left")
+        self.brute_state = tk.Label(hdr, text="running", bg=C["panel"], fg=WARN, font=F["mono_small"])
+        self.brute_state.pack(side="right")
+        self.brute_cand = tk.Label(inner, text="00000", bg=C["panel"], fg=WARN, font=F["timer"])
+        self.brute_cand.pack(anchor="w")
+        self.brute_sub = tk.Label(inner, text="spraying every PIN at the handshake until the key falls out…",
+                                  bg=C["panel"], fg=C["muted"], font=F["cap"])
+        self.brute_sub.pack(anchor="w", pady=(2, 12))
+        self.brute_bar = tk.Canvas(inner, height=6, bg=C["track"], highlightthickness=0, bd=0)
+        self.brute_bar.pack(fill="x")
+        self._brute_fill = self.brute_bar.create_rectangle(0, 0, 0, 6, fill=WARN, outline="")
+        self.brute_stat = tk.Label(inner, text="", bg=C["panel"], fg=C["secondary"], font=F["mono_small"])
+        self.brute_stat.pack(anchor="w", pady=(10, 0))
+        self._brute_active = False
+        self._brute_ready_flag = False
+        self._brute_recovered = None
+        self._brute_pick = None
+
+    def _brute_hide(self):
+        if hasattr(self, "brute_panel"):
+            self._brute_active = False
+            self.brute_panel.pack_forget()
+
+    def _brute_begin(self):
+        self.brute_panel.pack(fill="x")
+        self._brute_active = True
+        self._brute_ready_flag = False
+        self._brute_recovered = None
+        self._brute_t0 = time.time()
+        self._brute_dur = 2.4
+        self.post(self._append, self.log, "[relay] brute-forcing the PIN from the captured handshake…")
+        self._brute_render(0.0, 0, None)
+        self._brute_tick()
+
+    def _brute_ready(self, recovered, pick):
+        self._brute_recovered = recovered
+        self._brute_pick = pick
+        self._brute_ready_flag = True
+
+    def _brute_tick(self):
+        if not self._brute_active:
+            return
+        r = self.relay
+        total = max(getattr(r, "crack_total", 100000) if r else 100000, 1)
+        digits = len(str(total - 1))
+        if r and getattr(r, "cracking", False) and not r.cracked_pin:
+            self._brute_render(min(0.985, r.crack_tries / total), r.crack_tries, None, digits)
+            self.root.after(60, self._brute_tick)
+            return
+        pin = r.cracked_pin if r else None
+        tries_final = (getattr(r, "crack_tries", 0) if r else 0) or 1
+        a = min(1.0, (time.time() - self._brute_t0) / self._brute_dur)
+        ease = 1 - (1 - a) ** 3
+        if a < 1.0 or not self._brute_ready_flag:
+            self._brute_render(max(0.04, ease), int(ease * tries_final), None, digits)
+            self.root.after(45, self._brute_tick)
+            return
+        self._brute_active = False
+        if pin:
+            self._brute_render(1.0, tries_final, pin, digits)
+            self._brute_play()
+        elif getattr(r, "_crack_failed", False):
+            self._brute_end("no PIN", "not a short PIN — the passphrase held", BAD, "-" * digits, 1.0)
+        else:
+            self._brute_end("waiting", "no handshake captured yet — connect the peers",
+                            MUTED, "·" * digits, 0.0)
+
+    def _brute_render(self, frac, tries, pin, digits=5):
+        w = self.brute_bar.winfo_width() or 1
+        self.brute_bar.coords(self._brute_fill, 0, 0, int(w * frac), 6)
+        total = max(getattr(self.relay, "crack_total", 10 ** digits) if self.relay else 10 ** digits, 1)
+        if pin is None:
+            self.brute_cand.configure(text=f"{random.randint(0, total - 1):0{digits}d}", fg=WARN)
+            self.brute_bar.itemconfigure(self._brute_fill, fill=WARN)
+            self.brute_panel.configure(highlightbackground=WARN, highlightcolor=WARN)
+            self.brute_state.configure(text="running", fg=WARN)
+            self.brute_stat.configure(text=f"{tries:,} / {total:,} keys tried")
+        else:
+            self.brute_cand.configure(text=pin, fg=GOOD)
+            self.brute_bar.itemconfigure(self._brute_fill, fill=GOOD)
+            self.brute_panel.configure(highlightbackground=GOOD, highlightcolor=GOOD)
+            self.brute_state.configure(text="cracked", fg=GOOD)
+            self.brute_stat.configure(text=f"PIN recovered after {tries:,} keys · AES-256 key exposed")
+
+    def _brute_end(self, state, stat, colour, cand, frac):
+        w = self.brute_bar.winfo_width() or 1
+        self.brute_bar.coords(self._brute_fill, 0, 0, int(w * frac), 6)
+        self.brute_bar.itemconfigure(self._brute_fill, fill=colour)
+        self.brute_panel.configure(highlightbackground=colour, highlightcolor=colour)
+        self.brute_cand.configure(text=cand, fg=colour)
+        self.brute_state.configure(text=state, fg=colour)
+        self.brute_stat.configure(text=stat)
+
+    def _brute_play(self):
+        recovered = self._brute_recovered
+        if not recovered:
+            self.post(self._append, self.log, "[relay] nothing decrypted yet — capture a message first")
+            return
+        pick = self._brute_pick
+        idx = pick if (pick is not None and pick < len(recovered)) else -1
+        direction, pcm, rate = recovered[idx]
+        self.post(self._append, self.log,
+                  f"[relay] playing the DECRYPTED real voice ({direction}, "
+                  f"{len(pcm) / 2 / rate:.1f}s) — recovered with the cracked PIN {self.relay.cracked_pin}")
+        threading.Thread(target=lambda: audio.play(pcm, rate), daemon=True).start()
 
     def _browse_fake(self):
         p = filedialog.askopenfilename(filetypes=[("WAV audio", "*.wav")], initialdir="received")
@@ -915,11 +1036,19 @@ class RelayApp(_QueuedApp):
         state = "normal" if mode == "forge" else "disabled"
         for w in (self.fake_entry, self.fake_btn, self.fake_rec_btn, self.voice_btn):
             w.configure(state=state)
-        if hasattr(self, "decrypt_btn"):
-            st = "normal" if mode in ("crack", "forge") else "disabled"
-            self.decrypt_btn.configure(state=st)
-            self.listen_btn.configure(state=st)
-            self.takeover_btn.configure(state="normal" if mode == "forge" else "disabled")
+        if hasattr(self, "_intercept_btns"):
+            self._brute_hide()
+            if mode == "observe":
+                visible = []
+            elif mode == "crack":
+                visible = [self.decrypt_btn, self.listen_btn, self.pb_stop_btn]
+            else:
+                visible = [self.decrypt_btn, self.listen_btn, self.takeover_btn, self.pb_stop_btn]
+            for w in self._intercept_btns:
+                w.pack_forget()
+            for w in visible:
+                w.configure(state="normal")
+                w.pack(fill="x", pady=(8, 0))
 
     def _refresh(self):
         r = self.relay
@@ -1071,23 +1200,17 @@ class RelayApp(_QueuedApp):
     def play_recovered(self):
         r = self.relay
         if not r:
+            messagebox.showinfo("Decrypt", "Start the relay and capture a message first.")
             return
-        self.post(self._append, self.log, "[relay] brute-forcing the PIN and decrypting…")
         if not r.recovered:
             self.post(self.pill.set, "Brute-forcing…", WARN)
         sel = self.heard.curselection()
         pick = sel[0] if (sel and self._showing_messages) else None
+        self._brute_begin()
 
         def work():
             recovered = r.recover_all()
-            if not recovered:
-                return
-            idx = pick if (pick is not None and pick < len(recovered)) else -1
-            direction, pcm, rate = recovered[idx]
-            self.post(self._append, self.log,
-                      f"[relay] playing the DECRYPTED real voice ({direction}, "
-                      f"{len(pcm) / 2 / rate:.1f}s) - recovered with the cracked PIN {r.cracked_pin}")
-            audio.play(pcm, rate)
+            self.post(self._brute_ready, recovered, pick)
         threading.Thread(target=work, daemon=True).start()
 
     def start(self):
