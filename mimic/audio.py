@@ -84,7 +84,7 @@ def _mix_pcm(chunks: list, need: int) -> bytes:
 
 class StreamPlayer:
     def __init__(self, sample_rate: int = SAMPLE_RATE, channels: int = CHANNELS,
-                 max_delay_ms: int = 250):
+                 max_delay_ms: int = 1000):
         self.sample_rate, self.channels = sample_rate, channels
         self._tracks: Dict[object, bytearray] = {}
         self._lock = threading.Lock()

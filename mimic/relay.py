@@ -282,7 +282,7 @@ class InspectionRelay:
         if n:
             self.on_log(f"[relay] decrypted {n} call packets captured before the crack")
 
-    def recover_all(self) -> list:
+    def recover_all(self, persist: bool = False) -> list:
         if not self._cracked and not self._handshake_ready():
             self.on_log("[relay] handshake not captured yet - wait for the peers to connect")
             return []
@@ -350,7 +350,11 @@ class InspectionRelay:
                 idx += 1
         items.sort(key=lambda t: (t[0], t[1]))
         out = [(d, pcm, rate) for _, _, d, pcm, rate in items]
-        if self.capture_dir and out:
+        # Only write WAVs to disk on an explicit request. recover_all runs on a
+        # UI timer while a live call streams in, and the call buffer grows every
+        # tick, so saving here would dump an ever-larger WAV many times a second
+        # (its hash changes each time, defeating the dedup) and fill the disk.
+        if persist and self.capture_dir and out:
             from .audio import save_wav
             import hashlib
             os.makedirs(self.capture_dir, exist_ok=True)
