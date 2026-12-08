@@ -84,24 +84,40 @@ def _mix_pcm(chunks: list, need: int) -> bytes:
 
 class StreamPlayer:
     def __init__(self, sample_rate: int = SAMPLE_RATE, channels: int = CHANNELS,
-                 max_delay_ms: int = 1000):
+                 max_delay_ms: int = 2000, target_ms: int = 600):
         self.sample_rate, self.channels = sample_rate, channels
         self._tracks: Dict[object, bytearray] = {}
+        self._playing: Dict[object, bool] = {}
         self._lock = threading.Lock()
-        self._max_buf = int(sample_rate * channels * SAMPLE_WIDTH * max_delay_ms / 1000)
+        bytes_per_ms = sample_rate * channels * SAMPLE_WIDTH / 1000
+        self._max_buf = int(bytes_per_ms * max_delay_ms)
+        self._target = int(bytes_per_ms * target_ms)
         self._stream = None
 
     def _cb(self, outdata, frames, t, status):
         need = len(outdata)
         chunks = []
         with self._lock:
-            for buf in self._tracks.values():
+            for track, buf in self._tracks.items():
                 if len(buf) > self._max_buf:
                     del buf[:len(buf) - self._max_buf]
+                # Jitter buffer: hold back until `target` is buffered, then play.
+                # The voice changer and the network deliver audio in bursts, so
+                # without a cushion the buffer empties between bursts and the
+                # voice cuts ~once a second. Once playing, keep going until the
+                # buffer actually empties, then rebuild the cushion before
+                # resuming rather than stuttering on every burst.
+                if not self._playing.get(track, False):
+                    if len(buf) >= self._target:
+                        self._playing[track] = True
+                    else:
+                        continue
                 take = min(need, len(buf))
                 if take:
                     chunks.append(bytes(buf[:take]))
                     del buf[:take]
+                if not buf:
+                    self._playing[track] = False
         outdata[:] = _mix_pcm(chunks, need)
 
     def start(self) -> None:
@@ -123,6 +139,7 @@ class StreamPlayer:
         stream, self._stream = self._stream, None
         with self._lock:
             self._tracks.clear()
+            self._playing.clear()
         if stream is not None:
             def shutdown():
                 try:
