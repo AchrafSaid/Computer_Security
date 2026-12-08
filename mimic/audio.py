@@ -84,14 +84,16 @@ def _mix_pcm(chunks: list, need: int) -> bytes:
 
 class StreamPlayer:
     def __init__(self, sample_rate: int = SAMPLE_RATE, channels: int = CHANNELS,
-                 max_delay_ms: int = 2000, target_ms: int = 600):
+                 max_delay_ms: int = 2000, target_ms: int = 250, stall_ms: int = 400):
         self.sample_rate, self.channels = sample_rate, channels
         self._tracks: Dict[object, bytearray] = {}
         self._playing: Dict[object, bool] = {}
+        self._dry: Dict[object, int] = {}
         self._lock = threading.Lock()
         bytes_per_ms = sample_rate * channels * SAMPLE_WIDTH / 1000
         self._max_buf = int(bytes_per_ms * max_delay_ms)
         self._target = int(bytes_per_ms * target_ms)
+        self._stall = int(bytes_per_ms * stall_ms)
         self._stream = None
 
     def _cb(self, outdata, frames, t, status):
@@ -102,22 +104,36 @@ class StreamPlayer:
                 if len(buf) > self._max_buf:
                     del buf[:len(buf) - self._max_buf]
                 # Jitter buffer: hold back until `target` is buffered, then play.
-                # The voice changer and the network deliver audio in bursts, so
-                # without a cushion the buffer empties between bursts and the
-                # voice cuts ~once a second. Once playing, keep going until the
-                # buffer actually empties, then rebuild the cushion before
-                # resuming rather than stuttering on every burst.
+                # The voice changer and the network deliver audio in small bursts,
+                # so without a cushion the buffer empties between bursts and the
+                # voice stutters.
                 if not self._playing.get(track, False):
                     if len(buf) >= self._target:
                         self._playing[track] = True
+                        self._dry[track] = 0
                     else:
                         continue
                 take = min(need, len(buf))
                 if take:
                     chunks.append(bytes(buf[:take]))
                     del buf[:take]
-                if not buf:
-                    self._playing[track] = False
+                # Soft underrun: when a burst is late the buffer runs dry. We do
+                # NOT force a full re-buffer here - doing that silenced the voice
+                # for a whole cushion (~target_ms) every time a packet slipped,
+                # which is the audible "cutting" when a call is live. Instead we
+                # keep playing and let _mix_pcm pad the shortfall with silence, so
+                # a late packet costs only the few ms that were actually missing.
+                # Only when a track stays dry for `stall_ms` on end (the talker
+                # really stopped) do we re-arm the cushion, so the next utterance
+                # starts cleanly instead of mid-burst.
+                shortfall = need - take
+                if shortfall > 0:
+                    self._dry[track] = self._dry.get(track, 0) + shortfall
+                    if self._dry[track] >= self._stall:
+                        self._playing[track] = False
+                        self._dry[track] = 0
+                else:
+                    self._dry[track] = 0
         outdata[:] = _mix_pcm(chunks, need)
 
     def start(self) -> None:
@@ -140,6 +156,7 @@ class StreamPlayer:
         with self._lock:
             self._tracks.clear()
             self._playing.clear()
+            self._dry.clear()
         if stream is not None:
             def shutdown():
                 try:

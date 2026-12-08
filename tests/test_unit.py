@@ -164,6 +164,45 @@ def test_mix_pcm_sums_call_directions():
     assert _mix_pcm([], 8) == b"\x00" * 8
 
 
+def test_stream_player_soft_underrun_keeps_playing():
+    # A live call delivers audio in small bursts. A dropped/late packet must cost
+    # only the few ms that were missing, not a whole cushion of silence - that
+    # cushion-length gap on every slip was the audible "cutting" while talking.
+    from mimic.audio import StreamPlayer
+    # 2 bytes/ms: target = 20 B (10 ms), stall = 60 B (30 ms). need = 10 B/call.
+    p = StreamPlayer(sample_rate=1000, channels=1, max_delay_ms=1000,
+                     target_ms=10, stall_ms=30)
+
+    def cb(need=10):
+        out = bytearray(need)
+        p._cb(out, need // 2, None, None)
+        return bytes(out)
+
+    # Below the cushion: stays silent, not yet playing.
+    p.feed(b"\x01" * 10)
+    assert cb() == b"\x00" * 10
+    assert p._playing.get(0) is not True
+    # Cushion reached: playback starts and drains in order.
+    p.feed(b"\x02" * 10)
+    assert cb() == b"\x01" * 10
+    assert p._playing.get(0) is True
+    assert cb() == b"\x02" * 10          # buffer now empty, exactly drained
+    # One late packet: a single block of silence, but playback is NOT re-armed...
+    assert cb() == b"\x00" * 10
+    assert p._playing.get(0) is True
+    # ...so the next packet plays at once (old code re-buffered a full cushion here).
+    p.feed(b"\x03" * 10)
+    assert cb() == b"\x03" * 10
+    # A sustained silence (>= stall) does re-arm the cushion.
+    for _ in range(6):                   # 6 * 10 B = 60 B >= stall
+        assert cb() == b"\x00" * 10
+    assert p._playing.get(0) is False
+    p.feed(b"\x04" * 10)                 # below cushion again -> still silent
+    assert cb() == b"\x00" * 10
+    p.feed(b"\x04" * 10)                 # cushion refilled -> plays
+    assert cb() == b"\x04" * 10
+
+
 # ---- WPA2 WiFi cracking ----------------------------------------------------
 
 def test_wifi_pmk_ieee_vectors():
