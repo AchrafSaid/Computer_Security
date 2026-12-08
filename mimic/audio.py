@@ -33,7 +33,8 @@ class Recorder:
         if cb is not None and self._recording:
             cb(block)
 
-    def start(self, on_block: Optional[Callable[[bytes], None]] = None) -> None:
+    def start(self, on_block: Optional[Callable[[bytes], None]] = None,
+              device: Optional[int] = None) -> None:
         import sounddevice as sd
         self._on_block = on_block
         with self._lock:
@@ -41,7 +42,7 @@ class Recorder:
             self._recording = True
         self._stream = sd.RawInputStream(samplerate=self.sample_rate, channels=self.channels,
                                          dtype="int16", blocksize=STREAM_BLOCK if on_block else 0,
-                                         callback=self._cb)
+                                         device=device, callback=self._cb)
         self._stream.start()
 
     def stop(self) -> bytes:
@@ -130,6 +131,27 @@ class StreamPlayer:
                 except Exception:
                     pass
             threading.Thread(target=shutdown, daemon=True).start()
+
+
+def list_input_devices() -> list:
+    """Return [(index, name), …] for every input-capable device, default first.
+    Used to pick a virtual cable (e.g. BlackHole) that carries seed-VC's cloned
+    voice, so the man in the middle can inject it as the sender during a takeover."""
+    import sounddevice as sd
+    try:
+        devices = sd.query_devices()
+    except Exception:
+        return [(None, "System default")]
+    try:
+        default_in = sd.default.device[0]
+    except Exception:
+        default_in = None
+    out = [(None, "System default")]
+    for i, d in enumerate(devices):
+        if d.get("max_input_channels", 0) > 0:
+            tag = "  (default)" if i == default_in else ""
+            out.append((i, f"{d['name']}{tag}"))
+    return out
 
 
 def play(pcm: bytes, sample_rate: int = SAMPLE_RATE, channels: int = CHANNELS) -> None:

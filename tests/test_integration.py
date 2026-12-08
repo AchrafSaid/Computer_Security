@@ -124,7 +124,7 @@ def run_via_relay(ids, mode):
 
 
 def test_relay_observe_passes_through(ids):
-    hd, pcm, logs = run_via_relay(ids, "observe")
+    hd, pcm, logs = run_via_relay(ids, "passive")
     assert hd.voices and hd.voices[0].pcm == pcm
     assert any("entropy=" in l for l in logs)
 
@@ -135,7 +135,7 @@ def test_relay_hears_noise_not_speech(ids):
     hs, hd = Harness(), Harness()
     src, dst = hs.peer(ids[0], "alice"), hd.peer(ids[1], "bob")
     dport, t, _ = start_dest(dst)
-    relay = InspectionRelay(0, "127.0.0.1", dport, "observe", capture_dir=None, on_log=lambda s: None)
+    relay = InspectionRelay(0, "127.0.0.1", dport, "passive", capture_dir=None, on_log=lambda s: None)
     ready = threading.Event()
     threading.Thread(target=relay.serve_once, args=(ready,), daemon=True).start()
     ready.wait(5)
@@ -165,7 +165,7 @@ def test_relay_crack_recovers_original():
     hs, hd = Harness(), Harness()
     src, dst = hs.peer(WEAK_PIN, "alice"), hd.peer(WEAK_PIN, "bob")
     dport, t, _ = start_dest(dst)
-    relay = InspectionRelay(0, "127.0.0.1", dport, "crack", capture_dir=None, on_log=lambda s: None)
+    relay = InspectionRelay(0, "127.0.0.1", dport, "passive", capture_dir=None, on_log=lambda s: None)
     ready = threading.Event()
     threading.Thread(target=relay.serve_once, args=(ready,), daemon=True).start()
     ready.wait(5)
@@ -176,8 +176,9 @@ def test_relay_crack_recovers_original():
     assert hd.voices[0].pcm == pcm
     src.close(); dst.close()
     assert wait_for(lambda: relay.done.is_set(), 8)
+    recovered = relay.recover_all()
     assert relay.cracked_pin == WEAK_PIN
-    assert relay.recovered and relay.recovered[0][1] == pcm
+    assert recovered and recovered[0][1] == pcm
 
 
 def test_relay_forge_injects_fake():
@@ -185,7 +186,7 @@ def test_relay_forge_injects_fake():
     src, dst = hs.peer(WEAK_PIN, "alice"), hd.peer(WEAK_PIN, "bob")
     dport, t, _ = start_dest(dst)
     fake = tone(1.0, 880)
-    relay = InspectionRelay(0, "127.0.0.1", dport, "forge", capture_dir=None,
+    relay = InspectionRelay(0, "127.0.0.1", dport, "active", capture_dir=None,
                             on_log=lambda s: None, fake_pcm=fake, fake_rate=RATE)
     ready = threading.Event()
     threading.Thread(target=relay.serve_once, args=(ready,), daemon=True).start()
@@ -211,7 +212,7 @@ def test_relay_crack_reassembles_split_bursts():
     hs, hd = Harness(), Harness()
     src, dst = hs.peer(WEAK_PIN, "alice"), hd.peer(WEAK_PIN, "bob")
     dport, t, _ = start_dest(dst)
-    relay = InspectionRelay(0, "127.0.0.1", dport, "crack", capture_dir=None, on_log=lambda s: None)
+    relay = InspectionRelay(0, "127.0.0.1", dport, "passive", capture_dir=None, on_log=lambda s: None)
     ready = threading.Event()
     threading.Thread(target=relay.serve_once, args=(ready,), daemon=True).start()
     ready.wait(5)
@@ -238,7 +239,7 @@ def test_relay_forge_live_inject():
     hs, hd = Harness(), Harness()
     src, dst = hs.peer(WEAK_PIN, "alice"), hd.peer(WEAK_PIN, "bob")
     dport, t, _ = start_dest(dst)
-    relay = InspectionRelay(0, "127.0.0.1", dport, "forge", capture_dir=None, on_log=lambda s: None)
+    relay = InspectionRelay(0, "127.0.0.1", dport, "active", capture_dir=None, on_log=lambda s: None)
     ready = threading.Event()
     threading.Thread(target=relay.serve_once, args=(ready,), daemon=True).start()
     ready.wait(5)
@@ -273,7 +274,7 @@ def test_relay_forge_rearms_both_directions():
     hs, hd = Harness(), Harness()
     src, dst = hs.peer(WEAK_PIN, "alice"), hd.peer(WEAK_PIN, "bob")
     dport, t, _ = start_dest(dst)
-    relay = InspectionRelay(0, "127.0.0.1", dport, "forge", capture_dir=None, on_log=lambda s: None)
+    relay = InspectionRelay(0, "127.0.0.1", dport, "active", capture_dir=None, on_log=lambda s: None)
     ready = threading.Event()
     threading.Thread(target=relay.serve_once, args=(ready,), daemon=True).start()
     ready.wait(5)
@@ -308,7 +309,7 @@ def test_relay_stop_then_observe_forwards():
     hs, hd = Harness(), Harness()
     src, dst = hs.peer(WEAK_PIN, "alice"), hd.peer(WEAK_PIN, "bob")
     dport, t, _ = start_dest(dst)
-    relay = InspectionRelay(0, "127.0.0.1", dport, "forge", capture_dir=None,
+    relay = InspectionRelay(0, "127.0.0.1", dport, "active", capture_dir=None,
                             on_log=lambda s: None, fake_pcm=tone(0.5, 880), fake_rate=RATE)
     ready = threading.Event()
     threading.Thread(target=relay.serve_once, args=(ready,), daemon=True).start()
@@ -323,7 +324,7 @@ def test_relay_stop_then_observe_forwards():
     hs2, hd2 = Harness(), Harness()
     src2, dst2 = hs2.peer(WEAK_PIN, "alice"), hd2.peer(WEAK_PIN, "bob")
     dport2, t2, _ = start_dest(dst2)
-    relay2 = InspectionRelay(0, "127.0.0.1", dport2, "observe", capture_dir=None, on_log=lambda s: None)
+    relay2 = InspectionRelay(0, "127.0.0.1", dport2, "passive", capture_dir=None, on_log=lambda s: None)
     ready2 = threading.Event()
     threading.Thread(target=relay2.serve_once, args=(ready2,), daemon=True).start()
     ready2.wait(5)
@@ -340,7 +341,7 @@ def test_relay_crack_plays_latest_across_directions():
     hs, hd = Harness(), Harness()
     src, dst = hs.peer(WEAK_PIN, "alice"), hd.peer(WEAK_PIN, "bob")
     dport, t, _ = start_dest(dst)
-    relay = InspectionRelay(0, "127.0.0.1", dport, "crack", capture_dir=None, on_log=lambda s: None)
+    relay = InspectionRelay(0, "127.0.0.1", dport, "passive", capture_dir=None, on_log=lambda s: None)
     ready = threading.Event()
     threading.Thread(target=relay.serve_once, args=(ready,), daemon=True).start()
     ready.wait(5)
@@ -368,7 +369,7 @@ def test_relay_forge_senders_voice():
     hs, hd = Harness(), Harness()
     src, dst = hs.peer(WEAK_PIN, "alice"), hd.peer(WEAK_PIN, "bob")
     dport, t, _ = start_dest(dst)
-    relay = InspectionRelay(0, "127.0.0.1", dport, "forge", capture_dir=None, on_log=lambda s: None)
+    relay = InspectionRelay(0, "127.0.0.1", dport, "active", capture_dir=None, on_log=lambda s: None)
     ready = threading.Event()
     threading.Thread(target=relay.serve_once, args=(ready,), daemon=True).start()
     ready.wait(5)
@@ -420,12 +421,14 @@ def test_udp_call_through_relay_mitm():
     src = Peer(WEAK_PIN, "alice")
     dst = Peer(WEAK_PIN, "bob", on_stream=lambda b: got.append(b))
     dport, t, _ = start_dest(dst)
-    relay = InspectionRelay(0, "127.0.0.1", dport, "crack", capture_dir=None, on_log=lambda s: None)
+    relay = InspectionRelay(0, "127.0.0.1", dport, "passive", capture_dir=None, on_log=lambda s: None)
     relay.on_udp_audio = lambda d, pcm: udp_heard.append(pcm)
     ready = threading.Event()
     threading.Thread(target=relay.serve_once, args=(ready,), daemon=True).start()
     ready.wait(5)
     src.connect("127.0.0.1", relay.listen_port); t.join(5)
+    assert wait_for(lambda: relay._handshake_ready(), 5)
+    assert relay._ensure_cracked() is not None
     dst.start_call()
     src.start_call()
     src.send_stream_block(b"\x01" * 1600)
@@ -449,13 +452,62 @@ def test_relay_crack_starts_from_handshake_alone():
     src = Peer(WEAK_PIN, "alice")
     dst = Peer(WEAK_PIN, "bob")
     dport, t, _ = start_dest(dst)
-    relay = InspectionRelay(0, "127.0.0.1", dport, "crack", capture_dir=None, on_log=lambda s: None)
+    relay = InspectionRelay(0, "127.0.0.1", dport, "passive", capture_dir=None, on_log=lambda s: None)
     ready = threading.Event()
     threading.Thread(target=relay.serve_once, args=(ready,), daemon=True).start()
     ready.wait(5)
     src.connect("127.0.0.1", relay.listen_port); t.join(5)
-    assert wait_for(lambda: relay._cracked, 8), "relay did not crack from the handshake alone"
+    assert wait_for(lambda: relay._handshake_ready(), 8), "relay never captured the handshake"
+    assert relay._ensure_cracked() is not None, "relay could not crack from the handshake alone"
     assert relay.cracked_pin == WEAK_PIN
+    src.close(); dst.close()
+
+
+def test_relay_does_not_auto_crack():
+    src = Peer(WEAK_PIN, "alice")
+    dst = Peer(WEAK_PIN, "bob")
+    dport, t, _ = start_dest(dst)
+    relay = InspectionRelay(0, "127.0.0.1", dport, "active", capture_dir=None, on_log=lambda s: None)
+    ready = threading.Event()
+    threading.Thread(target=relay.serve_once, args=(ready,), daemon=True).start()
+    ready.wait(5)
+    src.connect("127.0.0.1", relay.listen_port); t.join(5)
+    assert wait_for(lambda: relay._handshake_ready(), 5)
+    time.sleep(0.6)
+    assert not relay._cracked and relay.aes_key is None, \
+        "relay brute-forced the key without the user pressing Decrypt"
+    assert relay._ensure_cracked() is not None
+    assert relay.cracked_pin == WEAK_PIN
+    src.close(); dst.close()
+
+
+def test_decrypt_during_call_only_session():
+    heard = []
+    src = Peer(WEAK_PIN, "alice", on_stream=lambda b: None)
+    dst = Peer(WEAK_PIN, "bob", on_stream=lambda b: None)
+    dport, t, _ = start_dest(dst)
+    relay = InspectionRelay(0, "127.0.0.1", dport, "passive", capture_dir=None, on_log=lambda s: None)
+    relay.on_udp_audio = lambda d, pcm: heard.append(pcm)
+    ready = threading.Event()
+    threading.Thread(target=relay.serve_once, args=(ready,), daemon=True).start()
+    ready.wait(5)
+    src.connect("127.0.0.1", relay.listen_port); t.join(5)
+    dst.start_call(); src.start_call()
+    early = [bytes([i]) * 1600 for i in range(1, 4)]
+    for b in early:
+        src.send_stream_block(b); time.sleep(0.03)
+    assert wait_for(lambda: len(relay._udp_pending) >= len(early), 8)
+    assert not any(b in heard for b in early), "the MITM heard real voice before decrypting"
+
+    recovered = relay.recover_all()          # the user presses Decrypt mid-call
+    assert relay.cracked_pin == WEAK_PIN
+    calls = [p for d, p, r in recovered if "call" in d]
+    assert calls and all(b in calls[0] for b in early), "pre-crack call audio was not decrypted"
+
+    late = bytes([9]) * 1600
+    src.send_stream_block(late)
+    assert wait_for(lambda: late in heard, 8), "live call did not decrypt after Decrypt"
+    src.stop_call(); dst.stop_call()
     src.close(); dst.close()
 
 
@@ -464,12 +516,13 @@ def test_relay_decrypt_prefers_message_sent_after_a_call():
     src = Peer(WEAK_PIN, "alice")
     dst = Peer(WEAK_PIN, "bob", on_voice=lambda m: voices.append(m), on_stream=lambda b: None)
     dport, t, _ = start_dest(dst)
-    relay = InspectionRelay(0, "127.0.0.1", dport, "crack", capture_dir=None, on_log=lambda s: None)
+    relay = InspectionRelay(0, "127.0.0.1", dport, "passive", capture_dir=None, on_log=lambda s: None)
     ready = threading.Event()
     threading.Thread(target=relay.serve_once, args=(ready,), daemon=True).start()
     ready.wait(5)
     src.connect("127.0.0.1", relay.listen_port); t.join(5)
-    assert wait_for(lambda: relay._cracked, 8)
+    assert wait_for(lambda: relay._handshake_ready(), 5)
+    assert relay._ensure_cracked() is not None
 
     dst.start_call(); src.start_call()
     for b in [bytes([i]) * 1600 for i in range(1, 5)]:
@@ -493,12 +546,13 @@ def test_relay_hears_both_call_directions():
     src = Peer(WEAK_PIN, "alice", on_stream=lambda b: None)
     dst = Peer(WEAK_PIN, "bob", on_stream=lambda b: None)
     dport, t, _ = start_dest(dst)
-    relay = InspectionRelay(0, "127.0.0.1", dport, "crack", capture_dir=None, on_log=lambda s: None)
+    relay = InspectionRelay(0, "127.0.0.1", dport, "passive", capture_dir=None, on_log=lambda s: None)
     ready = threading.Event()
     threading.Thread(target=relay.serve_once, args=(ready,), daemon=True).start()
     ready.wait(5)
     src.connect("127.0.0.1", relay.listen_port); t.join(5)
-    assert wait_for(lambda: relay._cracked, 8)
+    assert wait_for(lambda: relay._handshake_ready(), 5)
+    assert relay._ensure_cracked() is not None
     dst.start_call(); src.start_call()
     for _ in range(3):
         src.send_stream_block(bytes([1]) * 1600); time.sleep(0.03)
@@ -516,11 +570,13 @@ def test_live_call_forge_takeover():
     src = Peer(WEAK_PIN, "alice")
     dst = Peer(WEAK_PIN, "bob", on_stream=lambda b: got.append(b))
     dport, t, _ = start_dest(dst)
-    relay = InspectionRelay(0, "127.0.0.1", dport, "forge", capture_dir=None, on_log=lambda s: None)
+    relay = InspectionRelay(0, "127.0.0.1", dport, "active", capture_dir=None, on_log=lambda s: None)
     ready = threading.Event()
     threading.Thread(target=relay.serve_once, args=(ready,), daemon=True).start()
     ready.wait(5)
     src.connect("127.0.0.1", relay.listen_port); t.join(5)
+    assert wait_for(lambda: relay._handshake_ready(), 5)
+    assert relay._ensure_cracked() is not None
     dst.start_call(); src.start_call()
     src.send_stream_block(b"\x01" * 1600)
     assert wait_for(lambda: relay._cracked, 8)
@@ -539,12 +595,43 @@ def test_live_call_forge_takeover():
     src.close(); dst.close()
 
 
+def test_live_call_takeover_to_sender():
+    got_src = []
+    src = Peer(WEAK_PIN, "alice", on_stream=lambda b: got_src.append(b))
+    dst = Peer(WEAK_PIN, "bob", on_stream=lambda b: None)
+    dport, t, _ = start_dest(dst)
+    relay = InspectionRelay(0, "127.0.0.1", dport, "active", capture_dir=None, on_log=lambda s: None)
+    ready = threading.Event()
+    threading.Thread(target=relay.serve_once, args=(ready,), daemon=True).start()
+    ready.wait(5)
+    src.connect("127.0.0.1", relay.listen_port); t.join(5)
+    assert wait_for(lambda: relay._handshake_ready(), 5)
+    assert relay._ensure_cracked() is not None
+    dst.start_call(); src.start_call()
+    src.send_stream_block(b"\x01" * 1600)
+    assert wait_for(lambda: relay._cracked, 8)
+    assert wait_for(lambda: relay._src_udp_addr is not None, 8)
+    relay.set_call_takeover(True, "sender")
+    dst_block = b"\x02" * 1600
+    for _ in range(3):
+        dst.send_stream_block(dst_block)
+        time.sleep(0.03)
+    attacker_block = b"\x07" * 1600
+    assert relay.inject_call_block(attacker_block)
+    assert relay.inject_call_block(attacker_block)
+    assert wait_for(lambda: attacker_block in got_src, 8), \
+        "the sender never heard the man in the middle"
+    assert dst_block not in got_src, "the real receiver's voice leaked to the sender during takeover"
+    src.stop_call(); dst.stop_call()
+    src.close(); dst.close()
+
+
 def test_relay_recovers_each_message_once_from_many_bursts():
     from mimic.relay import Intercepted
     hs, hd = Harness(), Harness()
     src, dst = hs.peer(WEAK_PIN, "alice"), hd.peer(WEAK_PIN, "bob")
     dport, t, _ = start_dest(dst)
-    relay = InspectionRelay(0, "127.0.0.1", dport, "crack", capture_dir=None, on_log=lambda s: None)
+    relay = InspectionRelay(0, "127.0.0.1", dport, "passive", capture_dir=None, on_log=lambda s: None)
     ready = threading.Event()
     threading.Thread(target=relay.serve_once, args=(ready,), daemon=True).start()
     ready.wait(5)
@@ -563,3 +650,67 @@ def test_relay_recovers_each_message_once_from_many_bursts():
     a2b = [p for d, p, r in relay.recover_all() if d == "A->B"]
     assert len(a2b) == 2, f"expected 2 messages, got {len(a2b)}"
     assert m1 in a2b and m2 in a2b
+
+
+def test_passive_call_full_duplex_through_relay():
+    """Passive mode: the relay forwards the live call both ways, so the sender and the
+    receiver hear each other (the man in the middle only listens)."""
+    got_src, got_dst = [], []
+    src = Peer(WEAK_PIN, "alice", on_stream=lambda b: got_src.append(b))
+    dst = Peer(WEAK_PIN, "bob", on_stream=lambda b: got_dst.append(b))
+    dport, t, _ = start_dest(dst)
+    relay = InspectionRelay(0, "127.0.0.1", dport, "passive", capture_dir=None, on_log=lambda s: None)
+    ready = threading.Event()
+    threading.Thread(target=relay.serve_once, args=(ready,), daemon=True).start()
+    ready.wait(5)
+    src.connect("127.0.0.1", relay.listen_port); t.join(5)
+    assert wait_for(lambda: relay._handshake_ready(), 5)
+    dst.start_call(); src.start_call()
+    from_src = b"\x01" * 1600
+    from_dst = b"\x02" * 1600
+    # the sender speaks first so the relay learns the sender's UDP address (the B->A target)
+    src.send_stream_block(from_src)
+    assert wait_for(lambda: relay._src_udp_addr is not None, 8)
+    for _ in range(3):
+        src.send_stream_block(from_src)
+        dst.send_stream_block(from_dst)
+        time.sleep(0.03)
+    assert wait_for(lambda: from_src in got_dst, 8), "receiver never heard the sender in passive mode"
+    assert wait_for(lambda: from_dst in got_src, 8), "sender never heard the receiver in passive mode"
+    src.stop_call(); dst.stop_call()
+    src.close(); dst.close()
+
+
+def test_live_call_takeover_cuts_both_directions():
+    """Active takeover severs the real call completely: neither party hears the other,
+    and only the man in the middle's injected voice reaches the chosen party (receiver)."""
+    got_src, got_dst = [], []
+    src = Peer(WEAK_PIN, "alice", on_stream=lambda b: got_src.append(b))
+    dst = Peer(WEAK_PIN, "bob", on_stream=lambda b: got_dst.append(b))
+    dport, t, _ = start_dest(dst)
+    relay = InspectionRelay(0, "127.0.0.1", dport, "active", capture_dir=None, on_log=lambda s: None)
+    ready = threading.Event()
+    threading.Thread(target=relay.serve_once, args=(ready,), daemon=True).start()
+    ready.wait(5)
+    src.connect("127.0.0.1", relay.listen_port); t.join(5)
+    assert wait_for(lambda: relay._handshake_ready(), 5)
+    assert relay._ensure_cracked() is not None
+    dst.start_call(); src.start_call()
+    src.send_stream_block(b"\x01" * 1600)
+    assert wait_for(lambda: relay._cracked, 8)
+    assert wait_for(lambda: relay._src_udp_addr is not None, 8)
+    relay.set_call_takeover(True, "receiver")
+    sender_block = b"\x02" * 1600
+    recv_block = b"\x03" * 1600
+    for _ in range(3):
+        src.send_stream_block(sender_block)
+        dst.send_stream_block(recv_block)
+        time.sleep(0.03)
+    attacker_block = b"\x07" * 1600
+    assert relay.inject_call_block(attacker_block)
+    assert relay.inject_call_block(attacker_block)
+    assert wait_for(lambda: attacker_block in got_dst, 8), "the receiver never heard the man in the middle"
+    assert sender_block not in got_dst, "the real sender's voice leaked to the receiver during takeover"
+    assert recv_block not in got_src, "the real receiver's voice leaked to the sender during takeover"
+    src.stop_call(); dst.stop_call()
+    src.close(); dst.close()

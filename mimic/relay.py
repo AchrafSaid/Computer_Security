@@ -11,7 +11,7 @@ from . import analysis
 from . import keys as K
 from . import protocol as P
 
-MODES = ("observe", "crack", "forge")
+MODES = ("passive", "active")
 TYPE_NAMES = {P.T_HELLO: "HELLO", P.T_AUTH: "AUTH", P.T_DATA: "DATA", P.T_BYE: "BYE"}
 BURST_GAP = 1.0
 
@@ -51,7 +51,7 @@ def shannon_entropy(data: bytes) -> float:
 
 class InspectionRelay:
     def __init__(self, listen_port: int, dest_host: str, dest_port: int,
-                 mode: str = "observe",
+                 mode: str = "passive",
                  capture_dir: Optional[str] = "captures",
                  on_log: Callable[[str], None] = print,
                  fake_pcm: Optional[bytes] = None, fake_rate: int = 16000,
@@ -87,9 +87,14 @@ class InspectionRelay:
         self.on_udp_audio = lambda direction, pcm: None
         self._udp_audio = {}
         self._udp_started = {}
+        # call packets that arrive before the key is cracked, kept as ciphertext so the
+        # whole call can be decrypted once the user presses Decrypt
+        self._udp_pending = []
+        self._udp_lock = threading.Lock()
         self._crack_kicked = False
         self.call_active = False
         self._call_takeover = False
+        self._takeover_to = "receiver"
         self._talk_seq = 10_000_000
         self._forge_dst = None
         self._forge_dir_byte = P.DIR_INITIATOR
@@ -141,7 +146,7 @@ class InspectionRelay:
                    ("name_i", "nonce_i", "name_r", "nonce_r", "proof_r"))
 
     def _maybe_start_crack(self) -> None:
-        if self.mode not in ("crack", "forge") or not self._handshake_ready():
+        if self.mode != "active" or not self._handshake_ready():
             return
         with self._lock:
             kick = not (self._crack_kicked or self._cracked or self._crack_failed)
@@ -185,7 +190,8 @@ class InspectionRelay:
                         f"{r['secs']:.1f}s - the passphrase is not a short PIN (safe).")
             return None
         self._cracked = True
-        self.cracked_pin, self.aes_key = r["passphrase"], r["aes_key"]
+        self.cracked_pin = r["passphrase"]
+        self._install_key(r["aes_key"])
         self.on_log(f"[relay] *** CRACKED the PIN by brute force: '{r['passphrase']}' "
                     f"({r['tries']:,} guesses, {r['secs']:.1f}s) - AES-256 key recovered ***")
         return self.aes_key
@@ -256,16 +262,37 @@ class InspectionRelay:
                     f"{seq - start} frames, seq {start}..{seq - 1}) and sent it to the "
                     "receiver as the real sender ***")
 
+    def _install_key(self, key: bytes) -> None:
+        """Decrypt the call packets buffered before the crack, then publish the key so
+        every later packet is decrypted live. Done under _udp_lock so none are lost."""
+        from .crypto_layers import AESLayer
+        aes = AESLayer(key)
+        with self._udp_lock:
+            for direction, label, data, t in self._udp_pending:
+                seq = int.from_bytes(data[:8], "big")
+                try:
+                    pt = aes.decrypt(data[8:], P.udp_nonce(direction, seq), P.udp_aad(direction, seq))
+                except Exception:
+                    continue
+                self._udp_audio.setdefault(label, bytearray()).extend(pt)
+                self._udp_started.setdefault(label, t)
+            n = len(self._udp_pending)
+            self._udp_pending = []
+            self.aes_key = key
+        if n:
+            self.on_log(f"[relay] decrypted {n} call packets captured before the crack")
+
     def recover_all(self) -> list:
-        has_udp = any(self._udp_audio.get(d) for d in self._udp_audio)
-        if not self.intercepted and not has_udp:
-            self.on_log("[relay] nothing captured yet - have a peer send a message or start a call")
-            return []
         if not self._cracked and not self._handshake_ready():
             self.on_log("[relay] handshake not captured yet - wait for the peers to connect")
             return []
         key = self._ensure_cracked()
         if not key:
+            return []
+        has_udp = any(self._udp_audio.get(d) for d in self._udp_audio)
+        if not self.intercepted and not has_udp:
+            self.on_log("[relay] key recovered - nothing recorded yet; the live call now decrypts")
+            self.recovered = []
             return []
         from .crypto_layers import AESLayer
         from .peer import K_BEGIN, K_CHUNK, K_END, K_STREAM
@@ -374,8 +401,13 @@ class InspectionRelay:
             if not self.call_active:
                 self.call_active = True
                 self.on_log("[relay] *** a live CALL is in progress - relaying the UDP voice ***")
+            # In active takeover the real sender<->receiver link is cut in BOTH
+            # directions: neither one hears the other any more. The man in the middle
+            # still decrypts both sides (to listen) and injects their own voice toward
+            # the party chosen in set_call_takeover via inject_call_block.
+            taking_over = self.mode == "active" and self._call_takeover
             if addr[0] == dst[0] and addr[1] == dst[1]:
-                if self._src_udp_addr:
+                if self._src_udp_addr and not taking_over:
                     try:
                         u.sendto(data, self._src_udp_addr)
                     except OSError:
@@ -384,7 +416,7 @@ class InspectionRelay:
             else:
                 self._src_udp_addr = addr
                 self._udp_decrypt(data, P.UDP_DIR_INITIATOR, "A->B")
-                if not (self.mode == "forge" and self._call_takeover):
+                if not taking_over:
                     try:
                         u.sendto(data, dst)
                     except OSError:
@@ -396,29 +428,48 @@ class InspectionRelay:
         key = self.aes_key
         if key is None:
             return False
+        if self._takeover_to == "sender":
+            dir_byte, target = P.UDP_DIR_RESPONDER, self._src_udp_addr
+        else:
+            dir_byte, target = P.UDP_DIR_INITIATOR, self.dest
+        if not target:
+            return False
         seq = self._talk_seq
         self._talk_seq += 1
         from .crypto_layers import AESLayer
         try:
-            ct = AESLayer(key).encrypt(block, P.udp_nonce(P.UDP_DIR_INITIATOR, seq),
-                                       P.udp_aad(P.UDP_DIR_INITIATOR, seq))
-            self._udp.sendto(seq.to_bytes(8, "big") + ct, self.dest)
+            ct = AESLayer(key).encrypt(block, P.udp_nonce(dir_byte, seq),
+                                       P.udp_aad(dir_byte, seq))
+            self._udp.sendto(seq.to_bytes(8, "big") + ct, target)
         except OSError:
             return False
         return True
 
-    def set_call_takeover(self, on: bool) -> None:
+    def set_call_takeover(self, on: bool, to: str = "receiver") -> None:
         self._call_takeover = on
         if on:
-            self.on_log("[relay] *** CALL TAKEOVER - dropping the sender's voice; the receiver now "
-                        "hears the man in the middle ***")
+            self._takeover_to = to
+            if to == "sender":
+                self.on_log("[relay] *** CALL TAKEOVER - talking to the SENDER as the receiver; "
+                            "the sender now hears the man in the middle ***")
+            else:
+                self.on_log("[relay] *** CALL TAKEOVER - talking to the RECEIVER as the sender; "
+                            "the receiver now hears the man in the middle ***")
 
     def _udp_decrypt(self, data: bytes, direction: int, label: str) -> None:
-        if self.mode not in ("crack", "forge") or len(data) < 8:
+        if self.mode not in ("passive", "active") or len(data) < 8:
             return
-        key = self.aes_key
+        with self._udp_lock:
+            key = self.aes_key
+            if key is None and len(self._udp_pending) < 60_000:
+                self._udp_pending.append((direction, label, bytes(data), time.time()))
         if key is None:
-            self._maybe_start_crack()
+            # no key yet: the man in the middle hears only noise (the ciphertext as audio).
+            # The key is recovered only when the user presses Decrypt - never automatically.
+            try:
+                self.on_udp_audio(label, self._noise_pcm(data[8:]))
+            except Exception:
+                pass
             return
         seq = int.from_bytes(data[:8], "big")
         from .crypto_layers import AESLayer
@@ -432,6 +483,14 @@ class InspectionRelay:
             self.on_udp_audio(label, pt)
         except Exception:
             pass
+
+    @staticmethod
+    def _noise_pcm(ct: bytes) -> bytes:
+        import numpy as np
+        raw = bytes(ct[: len(ct) // 2 * 2])
+        if not raw:
+            return b""
+        return (np.frombuffer(raw, dtype="<i2") // 4).astype("<i2").tobytes()
 
     def serve_once(self, ready: Optional[threading.Event] = None) -> None:
         srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
@@ -473,8 +532,6 @@ class InspectionRelay:
             self._capture.close()
         srv.close()
         self.save_intercepted_wavs()
-        if self.mode in ("crack", "forge"):
-            self.recover_all()
         self.on_log(f"[relay] finished: {self.stats}")
         self.done.set()
 
@@ -505,7 +562,7 @@ class InspectionRelay:
                         if data_count <= 3 or data_count % 20 == 0:
                             self.on_log(f"[relay] {label} DATA seq={seq} {len(ct)}B "
                                         f"entropy={shannon_entropy(ct):.3f} bits/byte")
-                        if self.mode == "forge":
+                        if self.mode == "active":
                             dir_byte = DIR_OF.get(label, P.DIR_INITIATOR)
                             now = time.time()
                             with self._lock:
@@ -540,7 +597,6 @@ class InspectionRelay:
                     else:
                         self._capture_handshake(label, ftype, payload)
                         self.on_log(f"[relay] {label} {name} ({len(payload)}B)")
-                        self._maybe_start_crack()
                     for r in out:
                         dst.sendall(r)
         except OSError:

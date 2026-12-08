@@ -8,9 +8,12 @@ import threading
 import time
 import tkinter as tk
 import tkinter.font as tkfont
-from tkinter import filedialog, messagebox, scrolledtext, ttk
+from tkinter import filedialog, messagebox, scrolledtext, simpledialog, ttk
 
 from . import audio
+from . import netscan
+from . import pcap
+from . import wifi
 from .keys import passphrase_warning
 from .peer import DEFAULT_PORT, Peer, VoiceMessage
 from .relay import MODES, InspectionRelay, shannon_entropy
@@ -93,6 +96,14 @@ def apply_theme(root) -> None:
                      ("*Text.selectBackground", _mix(ACCENT, C["bg"], 0.55)),
                      ("*Toplevel.background", C["bg"])):
         root.option_add(opt, val)
+    st.configure("TCombobox", fieldbackground=C["field"], background=C["panel"],
+                 foreground=C["fg"], arrowcolor=C["secondary"], bordercolor=C["line"],
+                 lightcolor=C["line"], darkcolor=C["line"], padding=(8, 5))
+    st.map("TCombobox", fieldbackground=[("readonly", C["field"])],
+           foreground=[("readonly", C["fg"]), ("disabled", C["faint"])],
+           selectbackground=[("readonly", C["field"])],
+           selectforeground=[("readonly", C["fg"])],
+           bordercolor=[("focus", C["faint"])])
 
 
 def _accent_styles(root, key: str) -> str:
@@ -110,6 +121,12 @@ def _accent_styles(root, key: str) -> str:
                  relief="flat", borderwidth=0, bordercolor=BAD, lightcolor=BAD, darkcolor=BAD, focuscolor=BAD)
     st.map(f"{k}.Danger.TButton", background=[("pressed", C["hover"]), ("active", _mix(BAD, C["bg"], 0.8))],
            foreground=[("disabled", C["faint"])])
+    done = _mix(acc, C["bg"], 0.5)
+    st.configure(f"{k}.Done.TButton", background=C["panel"], foreground=acc, font=F["bold"],
+                 padding=(15, 7), relief="flat", borderwidth=1, bordercolor=done,
+                 lightcolor=done, darkcolor=done, focuscolor=C["panel"])
+    st.map(f"{k}.Done.TButton", foreground=[("disabled", acc), ("active", acc)],
+           background=[("disabled", C["panel"]), ("active", C["panel"])])
     st.configure(f"{k}.Seg.Toolbutton", background=C["field"], foreground=C["secondary"], padding=(16, 7),
                  anchor="center", relief="flat", borderwidth=0, bordercolor=C["line"],
                  lightcolor=C["line"], darkcolor=C["line"])
@@ -730,9 +747,8 @@ class PeerApp(_QueuedApp):
 
 
 MODE_INFO = {
-    "observe": "Passive · forwards everything unchanged and measures the ciphertext (noise)",
-    "crack": "Passive · brute-forces the shared PIN from the handshake, then decrypts the REAL voice · neither side notices",
-    "forge": "Active · detects the sender (either direction), drops the real message, and injects a fake you record live · the receiver accepts it as genuine",
+    "passive": "Passive · joins the call and forwards everything. You hear only noise — press Decrypt to brute-force the PIN, then the real voices and messages come through.",
+    "active": "Active · takes over the live call. Talk to the receiver (as the sender) or to the sender (as the receiver); you can also forge voice messages.",
 }
 
 
@@ -748,6 +764,7 @@ class RelayApp(_QueuedApp):
         self.udp_player = audio.StreamPlayer()
         self.listening = False
         self.takeover = False
+        self.takeover_dir = None
         self.rec_start = None
         self.fake_pcm_recorded = None
         self.fake_rate_recorded = audio.SAMPLE_RATE
@@ -763,8 +780,12 @@ class RelayApp(_QueuedApp):
 
         self.shell.add_tab("setup", "Relay")
         self.shell.add_tab("intercept", "Intercept")
+        self.shell.add_tab("wifi", "WiFi")
+        self.shell.add_tab("net", "Network")
         self._build_setup(self.shell.add_view("setup", "Relay setup"), k)
         self._build_intercept(self.shell.add_view("intercept", "Intercepted traffic"), k)
+        self._build_wifi(self.shell.add_view("wifi", "WiFi handshake crack"), k)
+        self._build_net(self.shell.add_view("net", "Network devices"), k)
         self.shell.show("setup")
         self._mode_changed()
         root.geometry("1000x720")
@@ -777,7 +798,7 @@ class RelayApp(_QueuedApp):
         self.lport = tk.StringVar(value=str(DEFAULT_PORT))
         self.dhost = tk.StringVar(value="127.0.0.1")
         self.dport = tk.StringVar(value=str(DEFAULT_PORT + 1))
-        self.mode = tk.StringVar(value="observe")
+        self.mode = tk.StringVar(value="passive")
         for label, var, w in (("LISTEN PORT", self.lport, 8), ("DESTINATION IP", self.dhost, 18),
                               ("DESTINATION PORT", self.dport, 8)):
             cell = _field(row, label)
@@ -791,7 +812,7 @@ class RelayApp(_QueuedApp):
         seg.pack(anchor="w")
         self.mode_btns = []
         for m in MODES:
-            rb = ttk.Radiobutton(seg, text=m, value=m, variable=self.mode, style=f"{k}.Seg.Toolbutton",
+            rb = ttk.Radiobutton(seg, text=m.capitalize(), value=m, variable=self.mode, style=f"{k}.Seg.Toolbutton",
                                  command=self._mode_changed)
             rb.pack(side="left", padx=(0, 8))
             self.mode_btns.append(rb)
@@ -813,13 +834,30 @@ class RelayApp(_QueuedApp):
         self.voice_btn = ttk.Button(fake, text="Forge in sender's voice", command=self.forge_senders_voice)
         self.voice_btn.pack(side="left", padx=(10, 0))
 
+        vi = _group(parent, "Voice input")
+        vir = ttk.Frame(vi, style="Panel.TFrame")
+        vir.pack(fill="x")
+        self.input_device = None
+        self._mic_map = {}
+        cell = _field(vir, "MICROPHONE / CABLE")
+        cell.pack(side="left", fill="x", expand=True)
+        self.mic_combo = ttk.Combobox(cell, state="readonly", style="TCombobox")
+        self.mic_combo.pack(anchor="w", fill="x")
+        self.mic_combo.bind("<<ComboboxSelected>>", self._mic_changed)
+        ttk.Button(vir, text="↻ Refresh", command=self._refresh_mics).pack(side="left", padx=(10, 0), anchor="s")
+        ttk.Label(vi, text="to talk in the sender's cloned voice: run seed-VC (mic → the sender's model) "
+                           "into a virtual cable like BlackHole, then pick that cable here. Leave on "
+                           "“System default” to talk in your own voice.",
+                  style="PanelMuted.TLabel", wraplength=600).pack(anchor="w", pady=(10, 0))
+        self._refresh_mics()
+
         foot = ttk.Frame(parent, style="TFrame")
         foot.pack(fill="x", pady=(2, 0))
         self.btn = ttk.Button(foot, text="Start relay", style=f"{k}.Accent.TButton", command=self.start)
         self.btn.pack(side="right")
         self.stop_btn = ttk.Button(foot, text="Stop relay", command=self.stop_relay, state="disabled")
         self.stop_btn.pack(side="right", padx=(0, 10))
-        ttk.Label(foot, text="One mode per run — stop the relay to switch mode", style="Dim.TLabel").pack(side="left")
+        ttk.Label(foot, text="Passive and active switch live — no need to stop the relay", style="Dim.TLabel").pack(side="left")
 
     def _build_intercept(self, parent, k):
         sig = _group(parent, "Signal")
@@ -852,9 +890,311 @@ class RelayApp(_QueuedApp):
         self.play_btn.pack(fill="x")
         self.decrypt_btn = ttk.Button(hb, text="▶  Decrypted", command=self.play_recovered)
         self.listen_btn = ttk.Button(hb, text="🎧  Listen call", command=self.toggle_listen)
-        self.takeover_btn = ttk.Button(hb, text="🎤  Take over call", command=self.toggle_takeover)
+        self.talk_recv_btn = ttk.Button(hb, text="🎤  Talk to receiver", command=lambda: self.talk_to("receiver"))
+        self.talk_send_btn = ttk.Button(hb, text="🎤  Talk to sender", command=lambda: self.talk_to("sender"))
         self.pb_stop_btn = ttk.Button(hb, text="■  Stop", command=audio.stop_playback)
-        self._intercept_btns = [self.decrypt_btn, self.listen_btn, self.takeover_btn, self.pb_stop_btn]
+        self._intercept_btns = [self.decrypt_btn, self.listen_btn,
+                                self.talk_recv_btn, self.talk_send_btn, self.pb_stop_btn]
+
+    def _build_wifi(self, parent, k):
+        self.wifi_hs = None
+        self.wifi_hs_all = []
+        self.wifi_wl = None
+        self.wifi_total = 0
+        self.wifi_cracker = None
+        self._wifi_active = False
+        self._wifi_cand = ""
+        data = os.path.join(os.path.dirname(__file__), "data")
+        self._wifi_shs = os.path.join(data, "sample_handshake.22000")
+        self._wifi_swl = os.path.join(data, "wordlist.txt")
+
+        cap = _group(parent, "Captured handshake")
+        row = ttk.Frame(cap, style="Panel.TFrame")
+        row.pack(fill="x")
+        self.wifi_hs_path = tk.StringVar()
+        ttk.Entry(row, textvariable=self.wifi_hs_path, style=f"{k}.TEntry").pack(side="left", fill="x", expand=True)
+        ttk.Button(row, text="Open capture…", command=self._wifi_browse_capture).pack(side="left", padx=(10, 0))
+        ttk.Button(row, text="Open .22000…", command=self._wifi_browse_hs).pack(side="left", padx=(10, 0))
+        ttk.Button(row, text="Use sample", command=lambda: self._wifi_load_hs(self._wifi_shs)).pack(side="left", padx=(10, 0))
+        self.wifi_hs_info = ttk.Label(cap, text="open a .pcap/.pcapng capture, or a hashcat 22000 file — from a network you own or are authorised to test",
+                                      style="PanelMuted.TLabel", wraplength=640)
+        self.wifi_hs_info.pack(anchor="w", pady=(10, 0))
+
+        wl = _group(parent, "Wordlist")
+        wr = ttk.Frame(wl, style="Panel.TFrame")
+        wr.pack(fill="x")
+        self.wifi_wl_path = tk.StringVar()
+        ttk.Entry(wr, textvariable=self.wifi_wl_path, style=f"{k}.TEntry").pack(side="left", fill="x", expand=True)
+        ttk.Button(wr, text="Open list…", command=self._wifi_browse_wl).pack(side="left", padx=(10, 0))
+        ttk.Button(wr, text="Use sample", command=lambda: self._wifi_load_wl(self._wifi_swl)).pack(side="left", padx=(10, 0))
+        self.wifi_wl_info = ttk.Label(wl, text="one candidate password per line", style="PanelMuted.TLabel")
+        self.wifi_wl_info.pack(anchor="w", pady=(10, 0))
+
+        sw = tk.Frame(parent, bg=C["bg"])
+        sw.pack(fill="x", pady=(0, 16))
+        bp = tk.Frame(sw, bg=C["panel"], highlightthickness=1, highlightbackground=C["line"], highlightcolor=C["line"])
+        bp.pack(fill="x")
+        self.wifi_panel = bp
+        inner = ttk.Frame(bp, style="Panel.TFrame", padding=(20, 16))
+        inner.pack(fill="both", expand=True)
+        hdr = ttk.Frame(inner, style="Panel.TFrame")
+        hdr.pack(fill="x", pady=(0, 10))
+        ttk.Label(hdr, text="▸", style="SecChevron.TLabel").pack(side="left", padx=(0, 7))
+        ttk.Label(hdr, text="WPA2 BRUTE FORCE", style="SecHead.TLabel").pack(side="left")
+        self.wifi_state = tk.Label(hdr, text="idle", bg=C["panel"], fg=C["muted"], font=F["mono_small"])
+        self.wifi_state.pack(side="right")
+        self.wifi_cand = tk.Label(inner, text="········", bg=C["panel"], fg=C["muted"], font=F["timer"])
+        self.wifi_cand.pack(anchor="w")
+        self.wifi_sub = tk.Label(inner, text="each guess: PBKDF2(4096) → PTK → MIC, matched against the captured handshake",
+                                 bg=C["panel"], fg=C["muted"], font=F["cap"])
+        self.wifi_sub.pack(anchor="w", pady=(2, 12))
+        self.wifi_bar = tk.Canvas(inner, height=6, bg=C["track"], highlightthickness=0, bd=0)
+        self.wifi_bar.pack(fill="x")
+        self._wifi_fill = self.wifi_bar.create_rectangle(0, 0, 0, 6, fill=ACCENT, outline="")
+        self.wifi_stat = tk.Label(inner, text="", bg=C["panel"], fg=C["secondary"], font=F["mono_small"])
+        self.wifi_stat.pack(anchor="w", pady=(10, 0))
+
+        foot = ttk.Frame(parent, style="TFrame")
+        foot.pack(fill="x", pady=(2, 0))
+        self.wifi_btn = ttk.Button(foot, text="Crack password", style=f"{k}.Accent.TButton", command=self._wifi_crack)
+        self.wifi_btn.pack(side="right")
+        self.wifi_stop_btn = ttk.Button(foot, text="Stop", command=self._wifi_stop, state="disabled")
+        self.wifi_stop_btn.pack(side="right", padx=(0, 10))
+        ttk.Label(foot, text="offline dictionary attack · WPA2-PSK (PBKDF2-SHA1, 4096 rounds)",
+                  style="Dim.TLabel").pack(side="left")
+
+    def _wifi_browse_hs(self):
+        p = filedialog.askopenfilename(filetypes=[("hashcat 22000", "*.22000 *.hc22000 *.txt"), ("all files", "*")])
+        if p:
+            self._wifi_load_hs(p)
+
+    def _wifi_browse_capture(self):
+        p = filedialog.askopenfilename(filetypes=[("packet capture", "*.pcap *.pcapng *.cap"), ("all files", "*")])
+        if p:
+            self._wifi_load_capture(p)
+
+    def _wifi_browse_wl(self):
+        p = filedialog.askopenfilename(filetypes=[("wordlist", "*.txt *.lst"), ("all files", "*")])
+        if p:
+            self._wifi_load_wl(p)
+
+    def _wifi_show_hs(self, handshakes, path_text):
+        """Install the extracted handshake(s) as the crack target and describe them."""
+        self.wifi_hs_all = handshakes
+        hs = self.wifi_hs = handshakes[0]
+        self.wifi_hs_path.set(path_text)
+        kind = "PMKID" if hs.kind == "pmkid" else "4-way handshake"
+        extra = "" if len(handshakes) == 1 else f" · {len(handshakes)} frame pairings"
+        self.wifi_hs_info.configure(
+            text=f"{kind} · SSID “{hs.ssid}” · AP {hs.fmt_mac(hs.mac_ap)} · client {hs.fmt_mac(hs.mac_client)}{extra}")
+        return kind
+
+    def _wifi_load_hs(self, path):
+        try:
+            handshakes = wifi.load_22000(path)
+        except Exception as e:
+            messagebox.showerror("Handshake", str(e))
+            return
+        kind = self._wifi_show_hs(handshakes, path)
+        self.post(self._append, self.log, f"[wifi] loaded {kind} for '{handshakes[0].ssid}'")
+
+    def _wifi_load_capture(self, path):
+        """Extract a handshake straight from a .pcap/.pcapng (the in-app hcxtools step)."""
+        try:
+            handshakes = pcap.extract_handshakes(path)
+        except ValueError as e:
+            if "no SSID" not in str(e):
+                messagebox.showerror("Capture", str(e))
+                return
+            essid = simpledialog.askstring(
+                "Network name",
+                "This capture has a handshake but no beacon naming the network.\n"
+                "Enter the SSID (network name) to crack:",
+                parent=self.root)
+            if not essid:
+                return
+            try:
+                handshakes = pcap.extract_handshakes(path, essid=essid.strip())
+            except Exception as e2:
+                messagebox.showerror("Capture", str(e2))
+                return
+        except Exception as e:
+            messagebox.showerror("Capture", str(e))
+            return
+        kind = self._wifi_show_hs(handshakes, path)
+        self.post(self._append, self.log,
+                  f"[wifi] extracted {kind} for '{handshakes[0].ssid}' "
+                  f"({len(handshakes)} pairing{'' if len(handshakes)==1 else 's'}) from {os.path.basename(path)}")
+
+    def _wifi_load_wl(self, path):
+        try:
+            total = wifi.count_lines(path)
+        except Exception as e:
+            messagebox.showerror("Wordlist", str(e))
+            return
+        self.wifi_wl = path
+        self.wifi_total = total
+        self.wifi_wl_path.set(path)
+        self.wifi_wl_info.configure(text=f"{total:,} candidate password" + ("" if total == 1 else "s"))
+
+    def _wifi_crack(self):
+        if self._wifi_active:
+            return
+        if not self.wifi_hs:
+            messagebox.showinfo("Crack", "Load a captured handshake first (or press Use sample).")
+            return
+        if not self.wifi_wl:
+            messagebox.showinfo("Crack", "Load a wordlist first (or press Use sample).")
+            return
+        self._wifi_cand = ""
+        self.wifi_cracker = wifi.WifiCracker(
+            self.wifi_hs_all or self.wifi_hs, wifi.iter_wordlist(self.wifi_wl), self.wifi_total,
+            on_progress=lambda tries, cand: setattr(self, "_wifi_cand", cand),
+            on_log=lambda t: self.post(self._append, self.log, t))
+        self._wifi_active = True
+        self.wifi_btn.configure(state="disabled")
+        self.wifi_stop_btn.configure(state="normal")
+        self.wifi_panel.configure(highlightbackground=WARN, highlightcolor=WARN)
+        self.wifi_state.configure(text="running", fg=WARN)
+        self.pill.set("Cracking WiFi…", WARN)
+        self.wifi_cracker.start()
+        self._wifi_tick()
+
+    def _wifi_stop(self):
+        if self.wifi_cracker:
+            self.wifi_cracker.stop()
+
+    def _wifi_tick(self):
+        c = self.wifi_cracker
+        if not c:
+            return
+        total = max(self.wifi_total, 1)
+        tries = c.tries
+        frac = min(1.0, tries / total)
+        w = self.wifi_bar.winfo_width() or 1
+        if not c.done:
+            self.wifi_bar.coords(self._wifi_fill, 0, 0, int(w * frac), 6)
+            self.wifi_bar.itemconfigure(self._wifi_fill, fill=WARN)
+            self.wifi_cand.configure(text=(self._wifi_cand or "…")[:24], fg=WARN)
+            self.wifi_stat.configure(text=f"{tries:,} / {total:,} passwords tried")
+            self.root.after(60, self._wifi_tick)
+            return
+        self._wifi_active = False
+        self.wifi_btn.configure(state="normal")
+        self.wifi_stop_btn.configure(state="disabled")
+        self.wifi_bar.coords(self._wifi_fill, 0, 0, w if c.found else int(w * frac), 6)
+        if c.found:
+            self.wifi_bar.itemconfigure(self._wifi_fill, fill=GOOD)
+            self.wifi_panel.configure(highlightbackground=GOOD, highlightcolor=GOOD)
+            self.wifi_cand.configure(text=c.found[:24], fg=GOOD)
+            self.wifi_state.configure(text="cracked", fg=GOOD)
+            self.wifi_stat.configure(text=f"password '{c.found}' found after {c.tries:,} tries · {c.secs:.1f}s")
+            self.pill.set(f"WiFi cracked · {c.found}", GOOD)
+        else:
+            colour = MUTED if c._stop.is_set() else BAD
+            self.wifi_bar.itemconfigure(self._wifi_fill, fill=colour)
+            self.wifi_panel.configure(highlightbackground=colour, highlightcolor=colour)
+            self.wifi_cand.configure(text="—" * 8, fg=colour)
+            self.wifi_state.configure(text="stopped" if c._stop.is_set() else "no match", fg=colour)
+            msg = "stopped" if c._stop.is_set() else "not in the wordlist — a strong passphrase holds"
+            self.wifi_stat.configure(text=f"{msg} ({c.tries:,} tries · {c.secs:.1f}s)")
+            self.pill.set("WiFi: no match" if not c._stop.is_set() else "WiFi: stopped", MUTED)
+
+    # ----------------------------------------------------------------- network
+    def _build_net(self, parent, k):
+        self.net_scanner = None
+        self._net_active = False
+        self._net_prog = (0, 0)
+
+        info = _group(parent, "Network devices")
+        ttk.Label(info, text="After you join the cracked network, scan the local subnet to list every "
+                             "device — IP, MAC and a best-effort name. Scan only a network you own or "
+                             "are authorised to test.",
+                  style="PanelMuted.TLabel", wraplength=640).pack(anchor="w")
+
+        st = ttk.Style()
+        st.configure("Net.Treeview", background=C["panel"], fieldbackground=C["panel"],
+                     foreground=C["fg"], font=F["mono_small"], rowheight=26, borderwidth=0)
+        st.configure("Net.Treeview.Heading", background=C["field"], foreground=C["muted"],
+                     font=F["cap"], relief="flat", borderwidth=0)
+        st.map("Net.Treeview", background=[("selected", C["field"])], foreground=[("selected", ACCENT)])
+        st.map("Net.Treeview.Heading", background=[("active", C["field"])])
+
+        wrap = tk.Frame(parent, bg=C["panel"], highlightthickness=1,
+                        highlightbackground=C["line"], highlightcolor=C["line"])
+        wrap.pack(fill="both", expand=True, pady=(0, 14))
+        self.net_tree = ttk.Treeview(wrap, columns=("ip", "mac", "name"), show="headings",
+                                     height=9, style="Net.Treeview")
+        for col, title, w in (("ip", "IP ADDRESS", 150), ("mac", "MAC ADDRESS", 190), ("name", "NAME", 380)):
+            self.net_tree.heading(col, text=title)
+            self.net_tree.column(col, width=w, anchor="w", stretch=(col == "name"))
+        self.net_tree.pack(fill="both", expand=True, padx=1, pady=1)
+
+        self.net_status = tk.Label(parent, text="not scanned yet — join the hotspot, then press Scan",
+                                   bg=C["bg"], fg=C["muted"], font=F["mono_small"], wraplength=760, justify="left")
+        self.net_status.pack(anchor="w", pady=(0, 10))
+
+        foot = ttk.Frame(parent, style="TFrame")
+        foot.pack(fill="x", pady=(2, 0))
+        self.net_btn = ttk.Button(foot, text="Scan network", style=f"{k}.Accent.TButton", command=self._net_scan)
+        self.net_btn.pack(side="right")
+        self.net_stop_btn = ttk.Button(foot, text="Stop", command=self._net_stop, state="disabled")
+        self.net_stop_btn.pack(side="right", padx=(0, 10))
+        ttk.Label(foot, text="ARP sweep of the local subnet · your own network only",
+                  style="Dim.TLabel").pack(side="left")
+
+    def _net_scan(self):
+        if self._net_active:
+            return
+        for r in self.net_tree.get_children():
+            self.net_tree.delete(r)
+        ssid = self.wifi_hs.ssid if getattr(self, "wifi_hs", None) else ""
+        self._net_prog = (0, 0)
+        self.net_scanner = netscan.NetScanner(
+            "en0", ssid=ssid,
+            on_log=lambda t: self.post(self._append, self.log, t),
+            on_progress=lambda done, total: setattr(self, "_net_prog", (done, total)))
+        self._net_active = True
+        self.net_btn.configure(state="disabled")
+        self.net_stop_btn.configure(state="normal")
+        self.net_status.configure(text="scanning…", fg=WARN)
+        self.net_scanner.start()
+        self._net_tick()
+
+    def _net_stop(self):
+        if self.net_scanner:
+            self.net_scanner.stop()
+
+    def _net_tick(self):
+        s = self.net_scanner
+        if not s:
+            return
+        if not s.done:
+            done, total = self._net_prog
+            self.net_status.configure(text=(f"scanning… {done}/{total} addresses" if total else "scanning…"), fg=WARN)
+            self.root.after(120, self._net_tick)
+            return
+        self._net_active = False
+        self.net_btn.configure(state="normal")
+        self.net_stop_btn.configure(state="disabled")
+        if s.error:
+            self.net_status.configure(text=s.error, fg=BAD)
+            self.pill.set("Network: not connected", MUTED)
+            return
+        for d in s.devices:
+            mac = d.mac or ("hidden by macOS" if s.masked else "—")
+            self.net_tree.insert("", "end", values=(d.ip, mac, d.name))
+        subnet = (".".join(s.ip.split(".")[:3]) + ".0") if s.ip else "?"
+        if s.masked:
+            self.net_status.configure(
+                text=(f"{len(s.devices)} device(s) found on {subnet} by probing · macOS hides MAC addresses "
+                      "from this Python, so a device whose firewall drops everything can't be seen. "
+                      "Windows PC missing? On the PC set this Wi-Fi to Private (Settings → Network → "
+                      "Wi-Fi → network properties), then rescan"),
+                fg=WARN)
+        else:
+            self.net_status.configure(text=f"{len(s.devices)} device(s) found on {subnet} · scan complete", fg=GOOD)
+        self.pill.set(f"{len(s.devices)} devices on the network", GOOD)
 
     def _build_brute(self, parent):
         """A hidden 'brute force' scene that appears when Decrypted is pressed and
@@ -929,6 +1269,7 @@ class RelayApp(_QueuedApp):
         self._brute_active = False
         if pin:
             self._brute_render(1.0, tries_final, pin, digits)
+            self._sync_decrypt_btn()
             self._brute_play()
         elif getattr(r, "_crack_failed", False):
             self._brute_end("no PIN", "not a short PIN — the passphrase held", BAD, "-" * digits, 1.0)
@@ -965,7 +1306,7 @@ class RelayApp(_QueuedApp):
     def _brute_play(self):
         recovered = self._brute_recovered
         if not recovered:
-            self.post(self._append, self.log, "[relay] nothing decrypted yet — capture a message first")
+            self.post(self._append, self.log, "[relay] key recovered — nothing recorded yet; Listen call now plays the real voices")
             return
         pick = self._brute_pick
         idx = pick if (pick is not None and pick < len(recovered)) else -1
@@ -983,12 +1324,12 @@ class RelayApp(_QueuedApp):
 
     def _live_forge(self):
         r = self.relay
-        return bool(r and self.mode.get() == "forge"
+        return bool(r and self.mode.get() == "active"
                     and getattr(r, "source_transmitting", False))
 
     def forge_senders_voice(self):
         r = self.relay
-        if not r or self.mode.get() != "forge":
+        if not r or self.mode.get() != "active":
             return
         if not getattr(r, "source_transmitting", False):
             messagebox.showinfo("Forge", "Wait until the source is transmitting (a message is being "
@@ -997,10 +1338,24 @@ class RelayApp(_QueuedApp):
         self.post(self._append, self.log, "[relay] forging a fake in the sender's own voice…")
         threading.Thread(target=r.inject_in_senders_voice, daemon=True).start()
 
+    def _refresh_mics(self):
+        devs = audio.list_input_devices()
+        self._mic_map = {name: idx for idx, name in devs}
+        names = [name for _, name in devs]
+        self.mic_combo.configure(values=names)
+        if self.mic_combo.get() not in names:
+            self.mic_combo.set(names[0])
+            self.input_device = None
+
+    def _mic_changed(self, _evt=None):
+        name = self.mic_combo.get()
+        self.input_device = self._mic_map.get(name)
+        self.post(self._append, self.log, f"[relay] voice input → {name}")
+
     def toggle_fake_record(self):
         if self.rec_start is None:
             try:
-                self.recorder.start()
+                self.recorder.start(device=self.input_device)
             except Exception as e:
                 messagebox.showerror("Microphone", str(e))
                 return
@@ -1032,28 +1387,58 @@ class RelayApp(_QueuedApp):
 
     def _mode_changed(self):
         mode = self.mode.get()
-        self.mode_info.configure(text=MODE_INFO.get(mode, ""), foreground=C["muted"] if mode == "observe" else WARN)
-        state = "normal" if mode == "forge" else "disabled"
+        self.mode_info.configure(text=MODE_INFO.get(mode, ""),
+                                 foreground=C["muted"] if mode == "passive" else WARN)
+        state = "normal" if mode == "active" else "disabled"
         for w in (self.fake_entry, self.fake_btn, self.fake_rec_btn, self.voice_btn):
             w.configure(state=state)
         if hasattr(self, "_intercept_btns"):
             self._brute_hide()
-            if mode == "observe":
-                visible = []
-            elif mode == "crack":
+            if mode == "passive":
                 visible = [self.decrypt_btn, self.listen_btn, self.pb_stop_btn]
             else:
-                visible = [self.decrypt_btn, self.listen_btn, self.takeover_btn, self.pb_stop_btn]
+                visible = [self.decrypt_btn, self.listen_btn,
+                           self.talk_recv_btn, self.talk_send_btn, self.pb_stop_btn]
             for w in self._intercept_btns:
                 w.pack_forget()
             for w in visible:
-                w.configure(state="normal")
+                if w is not self.decrypt_btn:
+                    w.configure(state="normal")
                 w.pack(fill="x", pady=(8, 0))
+            self._sync_decrypt_btn()
+        r = self.relay
+        if r and not r.done.is_set():
+            r.mode = mode
+            if mode == "active":
+                self.post(self._append, self.log,
+                          "[relay] → ACTIVE · press ▶ Decrypted to recover the key, then take over the call")
+            else:
+                if self.takeover:
+                    self._stop_takeover()
+                r._call_takeover = False
+                self.post(self._append, self.log,
+                          "[relay] → PASSIVE · forwarding only; you hear noise until you decrypt")
+
+    def _sync_decrypt_btn(self):
+        """Decrypt is a one-shot: once the PIN is cracked it is the same key forever, so lock
+        the button and show the recovered state instead of re-running the brute force."""
+        if not hasattr(self, "decrypt_btn"):
+            return
+        r = self.relay
+        want_lock = bool(r and getattr(r, "_cracked", False))
+        if want_lock == bool(self.decrypt_btn.instate(["disabled"])):
+            return
+        if want_lock:
+            self.decrypt_btn.configure(text="✓  Key recovered", state="disabled",
+                                       style=f"{self.k}.Done.TButton")
+        else:
+            self.decrypt_btn.configure(text="▶  Decrypted", state="normal", style="TButton")
 
     def _refresh(self):
         r = self.relay
         if r:
             items = list(r.intercepted)
+            self._sync_decrypt_btn()
             if getattr(r, "_cracked", False) and not self._recovering:
                 fc = sum(m.frames for m in items) + sum(len(b) for b in getattr(r, "_udp_audio", {}).values())
                 if fc != self._last_frame_count:
@@ -1125,10 +1510,23 @@ class RelayApp(_QueuedApp):
 
     def play_intercepted(self):
         r = self.relay
-        if not r or not r.intercepted:
+        if not r:
+            return
+        if self._showing_messages:
+            rec = list(getattr(r, "recovered", []) or [])
+            if not rec:
+                return
+            sel = self.heard.curselection()
+            i = sel[0] if (sel and sel[0] < len(rec)) else -1
+            direction, pcm, rate = rec[i]
+            self.post(self._append, self.log,
+                      f"[relay] playing the DECRYPTED voice ({direction}, {len(pcm) / 2 / rate:.1f}s)")
+            threading.Thread(target=lambda: audio.play(pcm, rate), daemon=True).start()
+            return
+        if not r.intercepted:
             return
         sel = self.heard.curselection()
-        m = r.intercepted[sel[0]] if (sel and not self._showing_messages) else r.intercepted[-1]
+        m = r.intercepted[sel[0]] if sel else r.intercepted[-1]
         self.post(self._append, self.log,
                   f"[relay] playing intercepted ciphertext as audio ({m.seconds():.1f}s) - "
                   "noise only, the speech cannot be recovered without the session key")
@@ -1148,7 +1546,10 @@ class RelayApp(_QueuedApp):
             r.on_udp_audio = lambda d, pcm: self.udp_player.feed(pcm, track=d)
             self.listening = True
             self.listen_btn.configure(text="■  Stop listening")
-            self.post(self._append, self.log, "[relay] listening to the live call (decrypted in real time)…")
+            if self.mode.get() == "passive" and r.aes_key is None:
+                self.post(self._append, self.log, "[relay] listening to the live call — you hear only noise until you decrypt…")
+            else:
+                self.post(self._append, self.log, "[relay] listening to the live call (decrypted in real time)…")
         else:
             self._stop_listen()
 
@@ -1159,43 +1560,53 @@ class RelayApp(_QueuedApp):
         self.udp_player.stop()
         self.listen_btn.configure(text="🎧  Listen call")
 
-    def toggle_takeover(self):
+    def talk_to(self, direction):
         r = self.relay
-        if not r or self.mode.get() != "forge":
+        if not r or self.mode.get() != "active":
             return
-        if not self.takeover:
-            if not getattr(r, "call_active", False):
-                messagebox.showinfo("Take over", "Wait for a live call to start, then take it over.")
-                return
-            if r.aes_key is None:
-                messagebox.showinfo("Take over", "Press 🎧 Listen call first so the PIN is cracked, then take over.")
-                return
-            try:
-                if not self.listening:
-                    self.udp_player.start()
-                    r.on_udp_audio = lambda d, pcm: self.udp_player.feed(pcm)
-                    self.listening = True
-                    self.listen_btn.configure(text="■  Stop listening")
-                self.recorder.start(on_block=r.inject_call_block)
-            except Exception as e:
-                messagebox.showerror("Microphone", str(e))
-                return
-            r.set_call_takeover(True)
-            self.takeover = True
-            self.takeover_btn.configure(text="■  Stop talking", style=f"{self.k}.Danger.TButton")
-            self.post(self._append, self.log, "[relay] you are now speaking to the receiver as the sender")
-        else:
+        if self.takeover and self.takeover_dir == direction:
             self._stop_takeover()
+            return
+        if not getattr(r, "call_active", False):
+            messagebox.showinfo("Take over", "Wait for a live call to start, then take it over.")
+            return
+        if r.aes_key is None:
+            messagebox.showinfo("Take over", "Press ▶ Decrypted first to recover the key, then take over the call.")
+            return
+        if self.takeover:
+            self._stop_takeover()
+        try:
+            if not self.listening:
+                self.udp_player.start()
+                r.on_udp_audio = lambda d, pcm: self.udp_player.feed(pcm, track=d)
+                self.listening = True
+                self.listen_btn.configure(text="■  Stop listening")
+            self.recorder.start(on_block=r.inject_call_block, device=self.input_device)
+        except Exception as e:
+            messagebox.showerror("Microphone", str(e))
+            return
+        r.set_call_takeover(True, direction)
+        self.takeover = True
+        self.takeover_dir = direction
+        live, other = ((self.talk_send_btn, self.talk_recv_btn) if direction == "sender"
+                       else (self.talk_recv_btn, self.talk_send_btn))
+        live.configure(text="■  Stop talking", style=f"{self.k}.Danger.TButton")
+        other.configure(state="disabled")
+        as_who = "receiver" if direction == "sender" else "sender"
+        self.post(self._append, self.log,
+                  f"[relay] you are now talking to the {direction} as the {as_who}")
 
     def _stop_takeover(self):
         self.takeover = False
+        self.takeover_dir = None
         try:
             self.recorder.stop()
         except Exception:
             pass
         if self.relay:
             self.relay.set_call_takeover(False)
-        self.takeover_btn.configure(text="🎤  Take over call", style="TButton")
+        self.talk_recv_btn.configure(text="🎤  Talk to receiver", style="TButton", state="normal")
+        self.talk_send_btn.configure(text="🎤  Talk to sender", style="TButton", state="normal")
 
     def play_recovered(self):
         r = self.relay
@@ -1216,7 +1627,7 @@ class RelayApp(_QueuedApp):
     def start(self):
         mode = self.mode.get()
         fake_pcm, fake_rate = None, 16000
-        if mode == "forge":
+        if mode == "active":
             if self.rec_start is not None:
                 messagebox.showerror("Fake recording", "Finish the recording first (press ■ Stop).")
                 return
@@ -1244,8 +1655,7 @@ class RelayApp(_QueuedApp):
         self._showing_messages = False
         self.btn.configure(state="disabled")
         self.stop_btn.configure(state="normal")
-        for rb in self.mode_btns:
-            rb.configure(state="disabled")
+        self._sync_decrypt_btn()
         self.pill.set(f"Listening on :{self.lport.get()}", WARN)
         self.shell.show("intercept")
 
