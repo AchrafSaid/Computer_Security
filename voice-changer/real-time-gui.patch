@@ -1,0 +1,244 @@
+diff --git a/real-time-gui.py b/real-time-gui.py
+index 38ad345..32524e3 100644
+--- a/real-time-gui.py
++++ b/real-time-gui.py
+@@ -12,6 +12,9 @@ if sys.platform == "darwin":
+ now_dir = os.getcwd()
+ sys.path.append(now_dir)
+ import multiprocessing
++import queue
++import collections
++import threading
+ import warnings
+ import yaml
+ 
+@@ -395,8 +398,18 @@ if __name__ == "__main__":
+             self.output_devices_indices = None
+             self.stream = None
+             self.model_set = load_models(args)
+-            from funasr import AutoModel
+-            self.vad_model = AutoModel(model="fsmn-vad", model_revision="v2.0.4")
++            self.disable_vad = os.environ.get("SEEDVC_NO_VAD", "0") == "1"
++            # Energy-gate threshold in dBFS: with VAD off, input blocks quieter than
++            # this are treated as silence and the output is muted, so the model does
++            # not hallucinate speech from room noise. Tune with SEEDVC_GATE_DB
++            # (e.g. -35 if it still leaks during pauses, -45 if it clips quiet speech).
++            self.silence_gate_db = float(os.environ.get("SEEDVC_GATE_DB", "-40"))
++            if self.disable_vad:
++                self.vad_model = None
++                print("[seed-vc] VAD disabled (SEEDVC_NO_VAD=1) - converting every block")
++            else:
++                from funasr import AutoModel
++                self.vad_model = AutoModel(model="fsmn-vad", model_revision="v2.0.4")
+             self.update_devices()
+             self.launcher()
+ 
+@@ -923,6 +936,16 @@ if __name__ == "__main__":
+             global flag_vc
+             if not flag_vc:
+                 flag_vc = True
++                # --- background VC worker + output ring buffer (gapless output) ---
++                self._in_q = queue.Queue(maxsize=8)
++                self._out_ring = collections.deque()
++                self._out_lock = threading.Lock()
++                self._out_primed = False
++                self._out_min_blocks = 2   # priming depth = jitter cushion (blocks)
++                self._out_max_blocks = 8   # cap buffered latency (blocks)
++                self._worker_stop = False
++                self._vc_thread = threading.Thread(target=self._vc_worker, daemon=True)
++                self._vc_thread.start()
+                 if (
+                     "WASAPI" in self.gui_config.sg_hostapi
+                     and self.gui_config.sg_wasapi_exclusive
+@@ -936,6 +959,11 @@ if __name__ == "__main__":
+                     samplerate=self.gui_config.samplerate,
+                     channels=self.gui_config.channels,
+                     dtype="float32",
++                    # Bigger host buffer so the ~0.2s inference inside the callback
++                    # can't drain the output to silence between blocks. Without this
++                    # the cloned output to BlackHole cuts ~every block. Tuple keeps
++                    # input responsive while giving the output a generous cushion.
++                    latency=(0.1, 0.4),
+                     extra_settings=extra_settings,
+                 )
+                 self.stream.start()
+@@ -944,47 +972,119 @@ if __name__ == "__main__":
+             global flag_vc
+             if flag_vc:
+                 flag_vc = False
++                self._worker_stop = True
++                try:
++                    self._in_q.put_nowait(None)
++                except Exception:
++                    pass
++                if getattr(self, "_vc_thread", None) is not None:
++                    self._vc_thread.join(timeout=1.0)
++                    self._vc_thread = None
+                 if self.stream is not None:
+                     self.stream.abort()
+                     self.stream.close()
+                     self.stream = None
+ 
+-        def audio_callback(
+-            self, indata: np.ndarray, outdata: np.ndarray, frames, times, status
+-        ):
++        def audio_callback(self, indata, outdata, frames, times, status):
++            """Lightweight audio callback: NO inference here.
++
++            Hands the mic block to the background VC worker and fills the
++            speaker from a ring buffer the worker keeps topped up. Keeping
++            this callback cheap is what removes the per-block output underrun
++            (the ~0.24s of silence that used to appear after every block).
++            """
++            global flag_vc
++            if status:
++                print(f"[PA STATUS] {status}", flush=True)
++            # hand the mic block to the worker (drop if worker is far behind so
++            # the audio thread always stays real-time)
++            try:
++                self._in_q.put_nowait(indata.copy())
++            except queue.Full:
++                pass
++            # pull one converted block from the ring buffer
++            ch = outdata.shape[1] if outdata.ndim > 1 else 1
++            block = None
++            with self._out_lock:
++                if not self._out_primed and len(self._out_ring) >= self._out_min_blocks:
++                    self._out_primed = True
++                if self._out_primed and self._out_ring:
++                    block = self._out_ring.popleft()
++            if block is None:
++                outdata.fill(0.0)  # priming / rare underrun -> brief silence
++            else:
++                if block.shape[0] < frames:
++                    block = np.concatenate(
++                        [block, np.zeros(frames - block.shape[0], dtype=np.float32)]
++                    )
++                outdata[:] = np.tile(block[:frames, None], (1, ch))
++
++        def _vc_worker(self):
++            """Background thread: mic block -> VC inference -> ring buffer."""
++            global flag_vc
++            while not self._worker_stop:
++                try:
++                    indata = self._in_q.get(timeout=0.2)
++                except queue.Empty:
++                    continue
++                if indata is None:
++                    break
++                try:
++                    out_block = self._process_block(indata)
++                except Exception as exc:
++                    print(f"[vc-worker] error: {exc}", flush=True)
++                    continue
++                if out_block is None:
++                    continue
++                with self._out_lock:
++                    self._out_ring.append(out_block)
++                    while len(self._out_ring) > self._out_max_blocks:
++                        self._out_ring.popleft()  # cap buffered latency
++
++        def _process_block(self, indata):
+             """
+-            Audio block callback function
++            Full voice-conversion pipeline for ONE mic block. Returns the
++            converted block (mono float32, length block_frame). Runs on the
++            worker thread, never on the audio thread.
+             """
+             global flag_vc
+-            print(indata.shape)
+             start_time = time.perf_counter()
+             indata = librosa.to_mono(indata.T)
+ 
+-            # VAD first
+-            if device.type == "mps":
+-                start_event = torch.mps.event.Event(enable_timing=True)
+-                end_event = torch.mps.event.Event(enable_timing=True)
+-                torch.mps.synchronize()
++            # VAD first (skipped when disabled - the fsmn-vad model costs ~2s/block
++            # on CPU and is the main cause of choppy real-time output)
++            if self.disable_vad:
++                # Cheap energy gate in place of VAD: a near-silent input block is
++                # marked non-speech so the mute below (infer_wav = zeros) kicks in
++                # and we don't emit hallucinated speech during pauses.
++                _rms = float(np.sqrt(np.mean(indata ** 2))) if indata.size else 0.0
++                _rms_db = 20.0 * np.log10(max(_rms, 1e-7))
++                self.vad_speech_detected = _rms_db > self.silence_gate_db
+             else:
+-                start_event = torch.cuda.Event(enable_timing=True)
+-                end_event = torch.cuda.Event(enable_timing=True)
+-                torch.cuda.synchronize()
+-            start_event.record()
+-            indata_16k = librosa.resample(indata, orig_sr=self.gui_config.samplerate, target_sr=16000)
+-            res = self.vad_model.generate(input=indata_16k, cache=self.vad_cache, is_final=False, chunk_size=self.vad_chunk_size)
+-            res_value = res[0]["value"]
+-            print(res_value)
+-            if len(res_value) % 2 == 1 and not self.vad_speech_detected:
+-                self.vad_speech_detected = True
+-            elif len(res_value) % 2 == 1 and self.vad_speech_detected:
+-                self.set_speech_detected_false_at_end_flag = True
+-            end_event.record()
+-            if device.type == "mps":
+-                torch.mps.synchronize()  # MPS - Wait for the events to be recorded!
+-            else:
+-                torch.cuda.synchronize()  # Wait for the events to be recorded!
+-            elapsed_time_ms = start_event.elapsed_time(end_event)
+-            print(f"Time taken for VAD: {elapsed_time_ms}ms")
++                if device.type == "mps":
++                    start_event = torch.mps.event.Event(enable_timing=True)
++                    end_event = torch.mps.event.Event(enable_timing=True)
++                    torch.mps.synchronize()
++                else:
++                    start_event = torch.cuda.Event(enable_timing=True)
++                    end_event = torch.cuda.Event(enable_timing=True)
++                    torch.cuda.synchronize()
++                start_event.record()
++                indata_16k = librosa.resample(indata, orig_sr=self.gui_config.samplerate, target_sr=16000)
++                res = self.vad_model.generate(input=indata_16k, cache=self.vad_cache, is_final=False, chunk_size=self.vad_chunk_size)
++                res_value = res[0]["value"]
++                print(res_value)
++                if len(res_value) % 2 == 1 and not self.vad_speech_detected:
++                    self.vad_speech_detected = True
++                elif len(res_value) % 2 == 1 and self.vad_speech_detected:
++                    self.set_speech_detected_false_at_end_flag = True
++                end_event.record()
++                if device.type == "mps":
++                    torch.mps.synchronize()  # MPS - Wait for the events to be recorded!
++                else:
++                    torch.cuda.synchronize()  # Wait for the events to be recorded!
++                elapsed_time_ms = start_event.elapsed_time(end_event)
++                print(f"Time taken for VAD: {elapsed_time_ms}ms")
+ 
+             # if self.gui_config.threhold > -60:
+             #     indata = np.append(self.rms_buffer, indata)
+@@ -1094,23 +1194,23 @@ if __name__ == "__main__":
+             self.sola_buffer[:] = infer_wav[
+                 self.block_frame : self.block_frame + self.sola_buffer_frame
+             ]
+-            outdata[:] = (
+-                infer_wav[: self.block_frame]
+-                .repeat(self.gui_config.channels, 1)
+-                .t()
+-                .cpu()
+-                .numpy()
++            out_block = (
++                infer_wav[: self.block_frame].detach().cpu().numpy().astype(np.float32)
+             )
+ 
+             total_time = time.perf_counter() - start_time
+             if flag_vc:
+-                self.window["infer_time"].update(int(total_time * 1000))
++                try:
++                    self.window["infer_time"].update(int(total_time * 1000))
++                except Exception:
++                    pass
+ 
+             if self.set_speech_detected_false_at_end_flag:
+                 self.vad_speech_detected = False
+                 self.set_speech_detected_false_at_end_flag = False
+ 
+             print(f"Infer time: {total_time:.2f}")
++            return out_block
+ 
+         def update_devices(self, hostapi_name=None):
+             """Get input and output devices."""
