@@ -1,0 +1,470 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Mimic - IEEE Report</title>
+<style>
+  @page { size: letter; margin: 0.75in 0.6in; }
+  * { box-sizing: border-box; }
+  html { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  body {
+    font-family: "Times New Roman", Times, serif;
+    font-size: 9.6pt; line-height: 1.18; color: #000; background: #fff;
+    margin: 0 auto; max-width: 7.0in; padding: 10px; text-align: justify;
+  }
+  .masthead { text-align: center; margin: 0 0 6px; }
+  h1.title { font-size: 19pt; font-weight: normal; line-height: 1.12; margin: 4px 0 10px; text-align: center; }
+  .authors { display: flex; justify-content: center; gap: 46px; flex-wrap: wrap; margin-bottom: 6px; }
+  .author { text-align: center; font-size: 10pt; line-height: 1.25; }
+  .author .nm { font-size: 11pt; }
+  .author .aff { font-style: italic; }
+  .cols { column-count: 2; column-gap: 0.28in; margin-top: 8px; }
+  .span { column-span: all; -webkit-column-span: all; }
+  p { margin: 0 0 5px; text-indent: 12px; }
+  p.noindent, .abs p, .idx { text-indent: 0; }
+  h2.sec { text-align: center; font-size: 10pt; font-variant: small-caps; font-weight: bold; margin: 11px 0 5px; text-indent: 0; }
+  h3.sub { font-size: 9.6pt; font-style: italic; font-weight: normal; margin: 7px 0 3px; text-indent: 0; }
+  .abs { margin-bottom: 4px; }
+  .abs b, .idx b { font-weight: bold; }
+  .abs, .idx { font-size: 9.2pt; }
+  ul { margin: 2px 0 6px 0; padding-left: 16px; }
+  li { margin-bottom: 2px; }
+  .mono { font-family: "Courier New", monospace; font-size: 8.6pt; }
+  .eq { text-align: center; margin: 5px 0; font-style: italic; }
+  .eq .n { float: right; font-style: normal; }
+  figure { margin: 7px 0 7px; break-inside: avoid; page-break-inside: avoid; text-align: center; }
+  figure.wide { column-span: all; -webkit-column-span: all; }
+  .figsvg { width: 100%; }
+  figcaption { font-size: 8.4pt; text-align: left; margin-top: 3px; text-indent: 0; }
+  table.tbl { border-collapse: collapse; width: 100%; font-size: 8.3pt; margin: 2px 0 4px; }
+  table.tbl caption { font-size: 8.2pt; font-variant: small-caps; text-align: center; margin-bottom: 3px; }
+  table.tbl th, table.tbl td { border: 0.5px solid #000; padding: 2px 4px; vertical-align: top; }
+  table.tbl th { text-align: center; font-weight: bold; background: #efefef; }
+  .tbl-wrap { break-inside: avoid; page-break-inside: avoid; margin: 7px 0; }
+  table.cases { font-size: 7.0pt; }
+  table.cases th, table.cases td { padding: 1.4px 5px; }
+  table.cases td.id { text-align: center; color: #555; }
+  table.cases td.st { text-align: center; color: #176b2e; font-weight: bold; white-space: nowrap; }
+  table.cases tr.grp td { background: #e9edf2; font-weight: bold; font-variant: small-caps; letter-spacing: .05em; text-align: left; }
+  .refs { font-size: 8.3pt; }
+  .refs ol { margin: 0; padding-left: 16px; }
+  .refs li { margin-bottom: 2px; text-align: left; }
+  .ack { font-size: 9.2pt; }
+  .note { font-size: 8.2pt; color: #333; }
+  svg text { font-family: "Times New Roman", Times, serif; }
+</style>
+</head>
+<body>
+
+<div class="masthead">
+  <h1 class="title">Mimic: Design and Man-in-the-Middle Cryptanalysis of an AES-256-GCM Encrypted Voice Messaging and Calling System</h1>
+  <div class="authors">
+    <div class="author">
+      <div class="nm">Ashraf Said</div>
+      <div class="aff">Faculty of Computer Science</div>
+      <div class="aff">October University for Modern Sciences and Arts (MSA)</div>
+      <div>6th of October City, Egypt</div>
+      <div>ashraf.said@msa.edu.eg</div>
+    </div>
+    <div class="author">
+      <div class="nm">Nadeem Ahmed</div>
+      <div class="aff">Faculty of Computer Science</div>
+      <div class="aff">October University for Modern Sciences and Arts (MSA)</div>
+      <div>6th of October City, Egypt</div>
+      <div>nadeem.ahmed@msa.edu.eg</div>
+    </div>
+  </div>
+</div>
+
+<div class="cols">
+
+  <div class="abs">
+    <p><b><i>Abstract</i></b><i>&mdash;Mimic is a two-way encrypted
+    voice system for three networked laptops: a source, a destination, and a man
+    in the middle. It supports both store-and-forward voice messages and real-time
+    voice calls, all protected with AES-256-GCM whose session key is derived from a
+    pre-shared passphrase through PBKDF2 and HKDF, with a mutual HMAC handshake and
+    per-frame authentication. We show that the cipher is not the weak point: when
+    the two parties share a short numeric PIN, a man in the middle who records the
+    handshake can brute-force the PIN, re-derive the exact key, and decrypt the real
+    voice &mdash; both recorded messages and live calls &mdash; without being
+    detected. The same recovered key enables three active attacks: injecting a
+    forged message, forging a message in the sender's own voice by splicing the
+    decrypted audio, and taking over a live call so the receiver hears the attacker
+    instead of the sender. A long passphrase defeats every attack. The system was
+    validated on a real three-laptop network and by 34 automated tests. The work
+    demonstrates concretely that strong encryption gives no protection when the key
+    is weak.</i></p>
+  </div>
+  <div class="idx">
+    <p><b><i>Index Terms</i></b><i>&mdash;AES-256-GCM, man-in-the-middle,
+    brute-force cryptanalysis, PBKDF2, HKDF, HMAC, voice over IP, voice spoofing,
+    real-time communication.</i></p>
+  </div>
+
+  <h2 class="sec">I. Introduction</h2>
+  <p>Voice is increasingly carried over untrusted networks, where any device on the
+  path can read or alter the traffic. Authenticated encryption such as AES-256 in
+  Galois/Counter Mode (GCM) is designed to stop this: it provides confidentiality
+  and integrity at once and is not broken by any known practical attack. Yet a
+  secure cipher is only one part of a secure system. The security of the whole
+  scheme collapses to the security of the key, and in a pre-shared-key setting the
+  key is only as strong as the passphrase the two users agreed on.</p>
+
+  <p>This paper presents <i>Mimic</i>, a project that builds a complete
+  encrypted voice system across three laptops and then attacks it from the middle.
+  It deliberately uses a single, strong cipher (AES-256-GCM) rather than a stack of
+  classical ciphers, so the man-in-the-middle (MITM) result is unambiguous: the only
+  way the attacker ever succeeds is by guessing a weak key. The contributions are:</p>
+  <ul>
+    <li>A full-duplex, GUI-based application that exchanges both <i>voice messages</i>
+    and <i>real-time voice calls</i>, with a pre-shared-key handshake, mutual
+    authentication, and per-frame authenticated encryption.</li>
+    <li>An inspection relay that performs <i>passive</i> cryptanalysis (brute-force
+    the PIN, then decrypt the real messages and calls undetected) and three
+    <i>active</i> attacks: a forged message, a message forged in the sender's own
+    voice, and a live-call takeover.</li>
+    <li>A measured analysis of brute-force cost versus passphrase length, and a
+    validation on a real three-laptop network plus 34 automated tests.</li>
+  </ul>
+
+  <h2 class="sec">II. Related Work</h2>
+  <p>Man-in-the-middle attacks on wireless networks are surveyed by Thankappan
+  <i>et al.</i> [1], who review multi-channel MITM attacks against protected Wi-Fi
+  and note that defences are hard to deploy; Fereidouni <i>et al.</i> [2] give a
+  broad overview of MITM attacks in IoT settings. These motivate the relay position
+  used here. The active attack in which the receiver hears a voice that was never
+  spoken relates to voice spoofing: Yi <i>et al.</i> [3] survey audio-deepfake
+  detection, and Khan <i>et al.</i> [4] give a taxonomy of voice-spoofing
+  countermeasures. Our forged-voice attack is a simple splicing form of this threat,
+  and full voice cloning is identified as future work. The common thread across [1]
+  to [4] is that the systems are broken not by attacking the primitive but by
+  exploiting a weak secret or a synthesised identity, which is exactly the lesson of
+  this project.</p>
+
+  <h2 class="sec">III. Cryptographic Model</h2>
+  <p>Mimic uses one authenticated cipher, AES-256-GCM, for all voice data. The
+  key is never transmitted; it is derived independently on both laptops from the
+  shared passphrase and two fresh random nonces exchanged at connect time. Let
+  <span class="mono">pw</span> be the passphrase, <span class="mono">N_I</span> and
+  <span class="mono">N_R</span> the 16-byte nonces, and
+  <span class="mono">&#8214;</span> denote concatenation.</p>
+
+  <p class="noindent">The session master secret is obtained by key stretching:</p>
+  <p class="eq">master = PBKDF2-HMAC-SHA256(pw, N_I &#8214; N_R, c) <span class="n">(1)</span></p>
+  <p class="noindent">where <span class="mono">c</span> is the iteration count and
+  the output is 32 bytes. Two keys are expanded with HKDF-SHA256:</p>
+  <p class="eq">K_auth = HKDF-SHA256(master, "auth") <span class="n">(2)</span></p>
+  <p class="eq">K_aes&nbsp; = HKDF-SHA256(master, transcript) <span class="n">(3)</span></p>
+  <p class="noindent">Each side proves knowledge of the passphrase with an HMAC over
+  the handshake transcript <span class="mono">T</span>, tagged by its role:</p>
+  <p class="eq">proof = HMAC-SHA256(K_auth, role &#8214; T) <span class="n">(4)</span></p>
+  <p>The initiator only reveals its proof after the responder's proof verifies, so a
+  party that does not know <span class="mono">pw</span> cannot complete the
+  handshake. Each AES-256-GCM frame uses a unique nonce bound to its header through
+  the additional authenticated data (AAD), where <span class="mono">dir</span> is a
+  direction byte and <span class="mono">seq</span> a counter:</p>
+  <p class="eq">nonce(dir, seq) = dir &#8214; 0x000000 &#8214; seq <span class="n">(5)</span></p>
+  <p class="eq">C = AES-256-GCM-Enc(K_aes, nonce, AAD, P) <span class="n">(6)</span></p>
+  <p>Voice <i>messages</i> travel over a TCP channel where sequence numbers must
+  increase by exactly one, so modified, reordered, replayed, or dropped frames are
+  rejected, and each message carries an end-to-end SHA-256 hash. Voice <i>calls</i>
+  travel over UDP with a separate nonce space (distinct direction bytes), tolerating
+  loss for low latency. Table I summarizes the parameters.</p>
+
+  <div class="tbl-wrap">
+  <table class="tbl">
+    <caption>Table I. Cryptographic Parameters</caption>
+    <tr><th>Component</th><th>Choice</th></tr>
+    <tr><td>Cipher (confidentiality + integrity)</td><td>AES-256-GCM</td></tr>
+    <tr><td>Key stretching</td><td>PBKDF2-HMAC-SHA256</td></tr>
+    <tr><td>Key expansion</td><td>HKDF-SHA256</td></tr>
+    <tr><td>Handshake authentication</td><td>HMAC-SHA256 (mutual)</td></tr>
+    <tr><td>Key size</td><td>256 bits</td></tr>
+    <tr><td>GCM nonce / tag</td><td>12 bytes (dir &#8214; seq) / 128 bits</td></tr>
+    <tr><td>Messages / calls transport</td><td>TCP (ordered) / UDP (low-latency)</td></tr>
+    <tr><td>Message integrity</td><td>per-frame tag + SHA-256 per message</td></tr>
+  </table>
+  </div>
+
+  <h2 class="sec">IV. System Architecture</h2>
+  <p>The system runs on three laptops on the same network, shown in Fig. 1. The
+  <i>source</i> and <i>destination</i> are peers running the voice application; the
+  <i>relay</i> is the man in the middle. The source connects to the relay, which
+  forwards every TCP frame to the destination and back, and also relays the UDP call
+  audio between them. This mirrors a real on-path attacker and lets the relay
+  observe, drop, or inject traffic in either direction.</p>
+
+  <figure class="wide">
+    <svg class="figsvg" viewBox="0 0 720 220" xmlns="http://www.w3.org/2000/svg">
+      <defs><marker id="arr" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#222"/></marker></defs>
+      <rect x="16" y="60" width="160" height="80" rx="6" fill="#eef4f3" stroke="#2b6f66" stroke-width="1.5"/>
+      <text x="96" y="84" text-anchor="middle" font-size="14" font-weight="bold">Source (A)</text>
+      <text x="96" y="103" text-anchor="middle" font-size="11">MacBook-Air</text>
+      <text x="96" y="119" text-anchor="middle" font-size="11">192.168.1.22</text>
+      <text x="96" y="134" text-anchor="middle" font-size="10" font-style="italic">records / calls</text>
+      <rect x="280" y="50" width="160" height="100" rx="6" fill="#fbeeee" stroke="#b03a3a" stroke-width="1.8"/>
+      <text x="360" y="74" text-anchor="middle" font-size="14" font-weight="bold">MITM Relay</text>
+      <text x="360" y="92" text-anchor="middle" font-size="11">192.168.1.27</text>
+      <text x="360" y="110" text-anchor="middle" font-size="10" font-style="italic">captures handshake,</text>
+      <text x="360" y="124" text-anchor="middle" font-size="10" font-style="italic">brute-forces PIN,</text>
+      <text x="360" y="138" text-anchor="middle" font-size="10" font-style="italic">decrypts / forges</text>
+      <rect x="544" y="60" width="160" height="80" rx="6" fill="#eef4f3" stroke="#2b6f66" stroke-width="1.5"/>
+      <text x="624" y="84" text-anchor="middle" font-size="14" font-weight="bold">Destination (B)</text>
+      <text x="624" y="103" text-anchor="middle" font-size="11">DESKTOP-PC</text>
+      <text x="624" y="119" text-anchor="middle" font-size="11">192.168.1.37</text>
+      <text x="624" y="134" text-anchor="middle" font-size="10" font-style="italic">receives / verifies</text>
+      <line x1="176" y1="90" x2="276" y2="90" stroke="#222" stroke-width="1.5" marker-end="url(#arr)"/>
+      <line x1="276" y1="110" x2="176" y2="110" stroke="#222" stroke-width="1.5" marker-end="url(#arr)"/>
+      <text x="226" y="84" text-anchor="middle" font-size="9">TCP msg + UDP call</text>
+      <line x1="440" y1="90" x2="540" y2="90" stroke="#222" stroke-width="1.5" marker-end="url(#arr)"/>
+      <line x1="540" y1="110" x2="440" y2="110" stroke="#222" stroke-width="1.5" marker-end="url(#arr)"/>
+      <text x="490" y="84" text-anchor="middle" font-size="9">TCP msg + UDP call</text>
+      <text x="360" y="178" text-anchor="middle" font-size="10">All frames: AES-256-GCM authenticated ciphertext (entropy &#8776; 8.0 bits/byte)</text>
+      <text x="360" y="198" text-anchor="middle" font-size="10" font-style="italic">The shared PIN is typed only on A and B and never crosses the wire.</text>
+    </svg>
+    <figcaption><b>Fig. 1. Three-laptop architecture. Messages travel over TCP and
+    live calls over UDP; both pass through the relay, which can inspect or alter them
+    in either direction.</b></figcaption>
+  </figure>
+
+  <p>Fig. 2 shows how both parties derive the identical key and what the relay
+  captures. A voice message is framed as a BEGIN record, 32&nbsp;KB CHUNK records,
+  and an END record carrying the message hash; a call streams small (~50&nbsp;ms)
+  AES-GCM frames.</p>
+
+  <figure class="wide">
+    <svg class="figsvg" viewBox="0 0 720 250" xmlns="http://www.w3.org/2000/svg">
+      <defs><marker id="arr2" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#222"/></marker></defs>
+      <text x="70" y="22" text-anchor="middle" font-size="12" font-weight="bold">Source A</text>
+      <text x="360" y="22" text-anchor="middle" font-size="12" font-weight="bold" fill="#b03a3a">Relay (captures)</text>
+      <text x="650" y="22" text-anchor="middle" font-size="12" font-weight="bold">Destination B</text>
+      <line x1="70" y1="30" x2="70" y2="235" stroke="#999"/>
+      <line x1="360" y1="30" x2="360" y2="235" stroke="#cda" stroke-dasharray="3 3"/>
+      <line x1="650" y1="30" x2="650" y2="235" stroke="#999"/>
+      <line x1="70" y1="52" x2="650" y2="52" stroke="#222" stroke-width="1.3" marker-end="url(#arr2)"/>
+      <text x="360" y="46" text-anchor="middle" font-size="10">HELLO: name_A, nonce N_I</text>
+      <line x1="650" y1="80" x2="70" y2="80" stroke="#222" stroke-width="1.3" marker-end="url(#arr2)"/>
+      <text x="360" y="74" text-anchor="middle" font-size="10">HELLO: name_B, nonce N_R, proof_R = HMAC(K_auth, "R"&#8214;T)</text>
+      <line x1="70" y1="108" x2="650" y2="108" stroke="#222" stroke-width="1.3" marker-end="url(#arr2)"/>
+      <text x="360" y="102" text-anchor="middle" font-size="10">AUTH: proof_I (sent only after proof_R verifies)</text>
+      <rect x="250" y="120" width="220" height="34" rx="4" fill="#fbeeee" stroke="#b03a3a"/>
+      <text x="360" y="134" text-anchor="middle" font-size="9" fill="#b03a3a">Relay stores N_I, N_R, names, proof_R</text>
+      <text x="360" y="147" text-anchor="middle" font-size="9" fill="#b03a3a">(everything needed to test a guess)</text>
+      <rect x="18" y="168" width="250" height="64" rx="5" fill="#eef4f3" stroke="#2b6f66"/>
+      <text x="143" y="184" text-anchor="middle" font-size="10" font-weight="bold">Both A and B compute</text>
+      <text x="143" y="200" text-anchor="middle" font-size="9">master = PBKDF2(pw, N_I&#8214;N_R, c)</text>
+      <text x="143" y="214" text-anchor="middle" font-size="9">K_aes = HKDF(master, T)</text>
+      <text x="143" y="228" text-anchor="middle" font-size="9">then exchange AES-256-GCM voice</text>
+      <rect x="452" y="168" width="250" height="64" rx="5" fill="#fbeeee" stroke="#b03a3a"/>
+      <text x="577" y="184" text-anchor="middle" font-size="10" font-weight="bold" fill="#b03a3a">Attacker's brute force</text>
+      <text x="577" y="200" text-anchor="middle" font-size="9">for p in 0..10^d-1:</text>
+      <text x="577" y="214" text-anchor="middle" font-size="9">if HMAC(K_auth(p),"R"&#8214;T)=proof_R</text>
+      <text x="577" y="228" text-anchor="middle" font-size="9">then key found &#8594; p = PIN</text>
+    </svg>
+    <figcaption><b>Fig. 2. Mutual-authentication handshake and key derivation. The
+    relay captures the clear handshake fields and tests every PIN against proof_R.</b></figcaption>
+  </figure>
+
+  <h2 class="sec">V. Software Implementation</h2>
+  <p>The system is implemented in Python 3 with a Tkinter graphical interface,
+  organized into small modules: the AES-256-GCM cipher; key management (PBKDF2,
+  HKDF, HMAC proofs); the protocol (framing, handshake, and a secure channel with
+  sequence and replay checks); the two-way voice peer; the man-in-the-middle relay;
+  audio capture and playback, including a continuous recorder and a jitter-buffered
+  player for calls; and the three GUI windows. A message is recorded, hashed, split
+  into chunks, and sent frame-by-frame; a call captures the microphone continuously,
+  encrypts each short block, and plays incoming blocks on arrival with a bounded
+  buffer to keep latency low.</p>
+
+  <h2 class="sec">VI. Man-in-the-Middle Cryptanalysis</h2>
+  <p>The relay offers passive and active modes. The core result is that both succeed
+  only against a weak key, and the integrity checks catch every active attempt made
+  without the key.</p>
+
+  <h3 class="sub">A. Passive Attack: Brute Force and Decrypt</h3>
+  <p>In passive (crack) mode the relay forwards every frame unchanged, so neither
+  peer observes anything unusual, while in the background it brute-forces the PIN
+  from the captured handshake. For each candidate it repeats (1)-(4) and compares the
+  result with the captured <span class="mono">proof_R</span> in constant time; one
+  match reveals the exact session key. The attacker then decrypts the intercepted
+  ciphertext &mdash; both recorded messages and the frames of a live call &mdash; and
+  recovers the original audio. Because the traffic still reaches the destination
+  unchanged, this is an undetectable tap. In the live test the five-digit PIN was
+  recovered in a few seconds and the voice decrypted, while the intercepted
+  ciphertext alone measures about 8.0 bits/byte of entropy, i.e. indistinguishable
+  from random noise without the key. Brute-force cost grows with the size of the
+  secret space, not the strength of the cipher (Fig. 3, Table II).</p>
+
+  <figure>
+    <svg class="figsvg" viewBox="0 0 340 215" xmlns="http://www.w3.org/2000/svg">
+      <line x1="46" y1="12" x2="46" y2="168" stroke="#000"/>
+      <line x1="46" y1="168" x2="330" y2="168" stroke="#000"/>
+      <g font-size="8">
+        <line x1="46" y1="168" x2="330" y2="168" stroke="#ddd"/><text x="42" y="171" text-anchor="end">1</text>
+        <line x1="46" y1="132" x2="330" y2="132" stroke="#eee"/><text x="42" y="135" text-anchor="end">10</text>
+        <line x1="46" y1="96"  x2="330" y2="96"  stroke="#eee"/><text x="42" y="99"  text-anchor="end">100</text>
+        <line x1="46" y1="60"  x2="330" y2="60"  stroke="#eee"/><text x="42" y="63"  text-anchor="end">1k</text>
+        <line x1="46" y1="24"  x2="330" y2="24"  stroke="#eee"/><text x="42" y="27"  text-anchor="end">10k</text>
+      </g>
+      <text x="13" y="95" text-anchor="middle" font-size="9" transform="rotate(-90 13 95)">time (s, log scale)</text>
+      <rect x="62"  y="163" width="46" height="5"   fill="#2b6f66"/><text x="85"  y="159" text-anchor="middle" font-size="8">&lt;1 s</text>
+      <rect x="129" y="140" width="46" height="28"  fill="#2b6f66"/><text x="152" y="136" text-anchor="middle" font-size="8">&#8776;6 s</text>
+      <rect x="196" y="104" width="46" height="64"  fill="#2b6f66"/><text x="219" y="100" text-anchor="middle" font-size="8">&#8776;60 s</text>
+      <rect x="263" y="22"  width="46" height="146" fill="#b03a3a" opacity="0.85"/>
+      <text x="286" y="17"  text-anchor="middle" font-size="8" fill="#b03a3a">infeasible</text>
+      <text x="286" y="98"  text-anchor="middle" font-size="8" fill="#fff">~10^21</text>
+      <g font-size="8" text-anchor="middle">
+        <text x="85"  y="180">4-digit</text><text x="152" y="180">5-digit</text>
+        <text x="219" y="180">6-digit</text><text x="286" y="180">12-char</text>
+      </g>
+      <text x="188" y="201" text-anchor="middle" font-size="8.5">passphrase length (demo PBKDF2 settings)</text>
+    </svg>
+    <figcaption><b>Fig. 3. Brute-force time versus passphrase length (log scale, demo
+    settings). Numeric PINs fall in seconds; a 12-character random passphrase is
+    infeasible.</b></figcaption>
+  </figure>
+
+  <div class="tbl-wrap">
+  <table class="tbl">
+    <caption>Table II. Brute-Force Cost vs. Passphrase</caption>
+    <tr><th>Passphrase</th><th>Guesses</th><th>Time (demo)</th><th>Result</th></tr>
+    <tr><td>4-digit PIN</td><td>&#8804; 10,000</td><td>&lt; 1 s</td><td>broken instantly</td></tr>
+    <tr><td>5-digit PIN (demo)</td><td>&#8804; 100,000</td><td>~4-8 s</td><td>key recovered</td></tr>
+    <tr><td>6-digit PIN</td><td>&#8804; 1,000,000</td><td>~40-80 s</td><td>still broken</td></tr>
+    <tr><td>12-char random</td><td>~10<sup>21</sup></td><td>infeasible</td><td>safe</td></tr>
+  </table>
+  </div>
+  <p class="note">With a production PBKDF2 count (200,000 rounds) every guess is about
+  200&#215; slower, so even a 6-digit PIN would take hours. This is why key stretching
+  exists; it buys time but does not rescue a short secret.</p>
+
+  <h3 class="sub">B. Active Attacks</h3>
+  <p><i>Forged message.</i> The relay detects a sender, drops the real message, and,
+  holding the recovered key, re-encrypts a fake clip, continuing the victim's
+  sequence numbers so the forged frames satisfy the GCM tag and sequence checks. The
+  destination accepts the fake as genuine with no alert.</p>
+  <p><i>Forged in the sender's voice.</i> Because the passive attack already decrypts
+  the sender's real audio, the relay splices the sender's own words &mdash; cutting
+  the audio at silence gaps and rearranging the segments &mdash; into a different
+  message in the sender's genuine voice, then injects it. Full voice cloning [3], [4]
+  is left as future work.</p>
+  <p><i>Live-call takeover.</i> During a call the relay drops the sender's real UDP
+  audio and streams the attacker's own microphone to the receiver, encrypted as the
+  sender on a separate sequence range (avoiding nonce reuse). The receiver hears the
+  man in the middle, not the sender, while the attacker still hears the sender.</p>
+
+  <h3 class="sub">C. Defense: A Strong Key Stops Everything</h3>
+  <p>When the two laptops use a long passphrase, the brute force never finds the key.
+  Any modified, replayed, reordered, or dropped frame then fails the destination's
+  AES-GCM tag check or strict sequence check and is rejected as a security alert, and
+  no forged frame can be produced without the key. The identical attempt therefore
+  succeeds with a weak key and is caught with a strong key: <i>weak key = total
+  break; strong key = safe.</i></p>
+
+  <h2 class="sec">VII. Software Testing</h2>
+  <p>Correctness is verified by an automated suite of 34 tests (14 unit, 20
+  integration), listed case by case in Table III. The unit tests exercise the cipher, key
+  derivation, HMAC proofs, the handshake with correct and wrong passphrases, framing,
+  brute-force recovery of a weak PIN, and the voice-splicing attack. The integration
+  tests run real peers and a real relay over localhost, covering two-way delivery, a
+  60-second message, rejection of a wrong passphrase, the weak-key crack and the
+  three active attacks, and the UDP call path including interception, live decryption
+  in both directions, and the live-call takeover.</p>
+
+  <div class="span">
+  <table class="tbl cases">
+    <caption>Table III. Software Test Cases (34 passed)</caption>
+    <colgroup><col style="width:4%"><col style="width:45%"><col style="width:43%"><col style="width:8%"></colgroup>
+    <thead><tr><th>#</th><th>Test case</th><th>Expected result</th><th>Status</th></tr></thead>
+    <tbody>
+    <tr class="grp"><td colspan="4">Unit tests &mdash; cipher, keys, handshake, framing, attacks (14)</td></tr>
+    <tr><td class="id">1</td><td>Encrypt then decrypt a block, then corrupt a byte or the header</td><td>Plaintext recovered; corrupted input rejected</td><td class="st">Pass</td></tr>
+    <tr><td class="id">2</td><td>Build the cipher with a key that is not 32 bytes</td><td>Rejected</td><td class="st">Pass</td></tr>
+    <tr><td class="id">3</td><td>Encrypt a constant 20&nbsp;KB block and measure entropy</td><td>Entropy &gt; 7.9 bits/byte (random-looking)</td><td class="st">Pass</td></tr>
+    <tr><td class="id">4</td><td>Derive the master key, then vary the passphrase and salt</td><td>32-byte key, reproducible; changes on any change; empty rejected</td><td class="st">Pass</td></tr>
+    <tr><td class="id">5</td><td>Verify a handshake proof with wrong key, role, or transcript</td><td>Accepts only the correct key, role, and transcript</td><td class="st">Pass</td></tr>
+    <tr><td class="id">6</td><td>Expand HKDF layer keys for the same vs a different context</td><td>Stable per context; new context gives a new key</td><td class="st">Pass</td></tr>
+    <tr><td class="id">7</td><td>Check the passphrase-strength warning, short vs strong</td><td>Short warns; strong does not</td><td class="st">Pass</td></tr>
+    <tr><td class="id">8</td><td>Brute-force a weak PIN, then a strong passphrase</td><td>Weak PIN and its key found; strong not found</td><td class="st">Pass</td></tr>
+    <tr><td class="id">9</td><td>Run the handshake twice with matching passphrases</td><td>Identical keys and names; fresh keys each run</td><td class="st">Pass</td></tr>
+    <tr><td class="id">10</td><td>Run the handshake with mismatched passphrases</td><td>Rejected on both sides</td><td class="st">Pass</td></tr>
+    <tr><td class="id">11</td><td>Send and receive one wire frame</td><td>Type and payload returned intact</td><td class="st">Pass</td></tr>
+    <tr><td class="id">12</td><td>Parse a length-prefixed stream delivered in split pieces</td><td>Each frame parsed once; remainder kept</td><td class="st">Pass</td></tr>
+    <tr><td class="id">13</td><td>Splice a sender's decrypted audio at silence gaps</td><td>Segments reordered using the sender's samples only</td><td class="st">Pass</td></tr>
+    <tr><td class="id">14</td><td>Mix two call directions, including values past the limit</td><td>Samples summed and clipped to the 16-bit range</td><td class="st">Pass</td></tr>
+    <tr class="grp"><td colspan="4">Integration tests &mdash; real peers and relay over the network (20)</td></tr>
+    <tr><td class="id">15</td><td>Two peers exchange messages in both directions</td><td>Payloads, sender name, and duration correct</td><td class="st">Pass</td></tr>
+    <tr><td class="id">16</td><td>Send a 60-second message</td><td>Delivered intact with correct duration</td><td class="st">Pass</td></tr>
+    <tr><td class="id">17</td><td>Connect with a wrong passphrase</td><td>Refused; no channel opened</td><td class="st">Pass</td></tr>
+    <tr><td class="id">18</td><td>Relay in observe mode forwards a message</td><td>Real audio delivered; ciphertext entropy logged</td><td class="st">Pass</td></tr>
+    <tr><td class="id">19</td><td>Inspect the intercepted bytes in observe mode (no key)</td><td>Noise, uncorrelated with the speech</td><td class="st">Pass</td></tr>
+    <tr><td class="id">20</td><td>Relay in crack mode intercepts a message</td><td>PIN and exact audio recovered; delivery intact</td><td class="st">Pass</td></tr>
+    <tr><td class="id">21</td><td>Relay in forge mode replaces a message</td><td>Fake accepted as the sender; no alert</td><td class="st">Pass</td></tr>
+    <tr><td class="id">22</td><td>Recover a message whose frames arrive scattered</td><td>Full audio reassembled</td><td class="st">Pass</td></tr>
+    <tr><td class="id">23</td><td>Inject a fake live, mid-transmission</td><td>Destination accepts the fake; no alert</td><td class="st">Pass</td></tr>
+    <tr><td class="id">24</td><td>Forge three messages across both directions in turn</td><td>All accepted, in the right order; no alert</td><td class="st">Pass</td></tr>
+    <tr><td class="id">25</td><td>Stop a forge run, then start a fresh observe run</td><td>The real message is forwarded intact</td><td class="st">Pass</td></tr>
+    <tr><td class="id">26</td><td>Decrypt after messages sent in both directions</td><td>Returns the latest; recovers every message</td><td class="st">Pass</td></tr>
+    <tr><td class="id">27</td><td>Forge a message in the sender's own voice</td><td>Accepted; sender's samples only; no alert</td><td class="st">Pass</td></tr>
+    <tr><td class="id">28</td><td>Place a direct live UDP call</td><td>Every audio block delivered in order</td><td class="st">Pass</td></tr>
+    <tr><td class="id">29</td><td>Place a live call through the relay (crack mode)</td><td>Call delivered; MITM decrypts the call audio</td><td class="st">Pass</td></tr>
+    <tr><td class="id">30</td><td>Relay sees only the handshake</td><td>PIN cracked before any voice is sent</td><td class="st">Pass</td></tr>
+    <tr><td class="id">31</td><td>Decrypt after a call followed by a message</td><td>Returns the new message; keeps the call</td><td class="st">Pass</td></tr>
+    <tr><td class="id">32</td><td>Relay listens to a two-way live call</td><td>Both call directions decrypted</td><td class="st">Pass</td></tr>
+    <tr><td class="id">33</td><td>Take over a live call in forge mode</td><td>Receiver hears the attacker, never the sender</td><td class="st">Pass</td></tr>
+    <tr><td class="id">34</td><td>Send two messages scattered across many bursts</td><td>Each message recovered exactly once</td><td class="st">Pass</td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <h2 class="sec">VIII. Results and Discussion</h2>
+  <p>The acceptance test was run on a real three-laptop Wi-Fi network: a MacBook Air
+  source, a Windows relay, and a Windows destination. One-minute messages and live
+  calls were exchanged in both directions. With a five-digit PIN the relay recovered
+  the key, decrypted the real voice in passive mode, injected accepted forgeries, and
+  took over a live call so the receiver heard the attacker; the intercepted
+  ciphertext measured 7.999-8.000 bits/byte of entropy, confirming it is noise
+  without the key. One practical observation: a one-minute message is delivered by
+  TCP in several bursts, which the decryptor reassembles into a single message, while
+  calls run over UDP to avoid the delay that in-order TCP delivery adds to real-time
+  audio. The results confirm the thesis: a correct AES-256-GCM implementation is
+  defeated not by attacking the cipher but by guessing a weak key, and the same
+  system is safe the moment the key is strong.</p>
+
+  <h2 class="sec">IX. Conclusion</h2>
+  <p>Mimic implements two-way encrypted voice messaging and real-time calling
+  secured by AES-256-GCM with a pre-shared-key handshake, and demonstrates a complete
+  man-in-the-middle attack from a third laptop. A passive attacker who records the
+  handshake can brute-force a short PIN and decrypt both messages and live calls
+  undetected; an active attacker can forge messages, forge them in the sender's own
+  voice, and take over a live call. A strong passphrase defeats all of these and makes
+  every tampering attempt detectable. The security of authenticated encryption
+  therefore rests entirely on the strength of the key.</p>
+
+  <h2 class="sec">X. Future Work</h2>
+  <p>Future extensions include real voice cloning so the live-call takeover speaks in
+  the sender's voice [3], [4]; recovering the network password and discovering the
+  peers automatically to mount the attack without pre-configured addresses [1], [2];
+  replacing the pre-shared passphrase with an authenticated Diffie-Hellman exchange
+  for forward secrecy; and adding a short authentication string so users can detect
+  an on-path relay.</p>
+
+  <h2 class="sec">Acknowledgment</h2>
+  <p class="ack">The authors thank the Faculty of Computer Science at MSA University
+  and the CS401 Computer Security course staff for their guidance on the project
+  requirements and evaluation.</p>
+
+  <h2 class="sec">References</h2>
+  <div class="refs">
+  <ol>
+    <li>M. Thankappan, H. Rif&agrave;-Pous, and C. Garrigues, "Multi-channel man-in-the-middle attacks against protected Wi-Fi networks: A state of the art review," <i>Expert Systems with Applications</i>, vol. 210, art. 118401, 2022.</li>
+    <li>H. Fereidouni, O. Fadeitcheva, and M. Zalai, "IoT and man-in-the-middle attacks," <i>Security and Privacy</i>, vol. 8, no. 2, art. e70016, 2025.</li>
+    <li>J. Yi, C. Wang, J. Tao, X. Zhang, C. Y. Zhang, and Y. Zhao, "Audio deepfake detection: A survey," arXiv:2308.14970, Aug. 2023.</li>
+    <li>A. Khan, K. M. Malik, J. Ryan, and M. Saravanan, "Voice spoofing countermeasures: Taxonomy, state-of-the-art, experimental analysis of generalizability, open challenges, and the way forward," arXiv:2210.00417, Oct. 2022.</li>
+  </ol>
+  </div>
+
+</div>
+</body>
+</html>
