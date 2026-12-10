@@ -257,14 +257,14 @@ class RecordButton(tk.Canvas):
             self.create_oval(c - ir, c - ir, c + ir, c + ir, fill=colour, outline="")
 
 
-def _group(master, title=None, fill="x", expand=False, pady=(0, 16), pad=(20, 18), side="top"):
+def _group(master, title=None, fill="x", expand=False, pady=(0, 12), pad=(20, 12), side="top"):
     f = tk.Frame(master, bg=C["panel"], highlightthickness=0, bd=0)
     f.pack(side=side, fill=fill, expand=expand, pady=pady)
     inner = ttk.Frame(f, style="Panel.TFrame", padding=pad)
     inner.pack(fill="both", expand=True)
     if title:
         hdr = ttk.Frame(inner, style="Panel.TFrame")
-        hdr.pack(anchor="w", pady=(0, 12))
+        hdr.pack(anchor="w", pady=(0, 8))
         ttk.Label(hdr, text="▸", style="SecChevron.TLabel").pack(side="left", padx=(0, 7))
         ttk.Label(hdr, text=title.upper(), style="SecHead.TLabel").pack(side="left")
     return inner
@@ -288,7 +288,7 @@ class Console:
         outer = tk.Frame(root, bg=C["bg"])
         outer.pack(fill="both", expand=True)
         hd = tk.Frame(outer, bg=C["bg"])
-        hd.pack(fill="x", padx=28, pady=(22, 0))
+        hd.pack(fill="x", padx=28, pady=(16, 0))
         left = tk.Frame(hd, bg=C["bg"])
         left.pack(side="left")
         tk.Label(left, text="mimic", bg=C["bg"], fg=C["fg"], font=F["word"]).pack(side="left")
@@ -299,14 +299,14 @@ class Console:
         self.status = StatusDot(hd)
         self.status.pack(side="right", pady=(4, 0))
         self.tabwrap = tk.Frame(outer, bg=C["bg"])
-        self.tabwrap.pack(fill="x", padx=28, pady=(18, 0))
-        tk.Frame(outer, bg=C["line"], height=1).pack(fill="x", pady=(12, 0))
+        self.tabwrap.pack(fill="x", padx=28, pady=(12, 0))
+        tk.Frame(outer, bg=C["line"], height=1).pack(fill="x", pady=(10, 0))
         wrap = tk.Frame(outer, bg=C["bg"])
-        wrap.pack(fill="both", expand=True, padx=28, pady=(20, 24))
+        wrap.pack(fill="both", expand=True, padx=28, pady=(14, 16))
         self.titlbl = tk.Label(wrap, text="", bg=C["bg"], fg=C["fg"], font=F["head"])
-        self.titlbl.pack(anchor="w", pady=(0, 16))
-        logp = _group(wrap, "Activity", side="bottom", pady=(16, 0))
-        self.log = app._make_log(logp, height=4)
+        self.titlbl.pack(anchor="w", pady=(0, 10))
+        logp = _group(wrap, "Activity", side="bottom", pady=(10, 0))
+        self.log = app._make_log(logp, height=3)
         self.log.pack(fill="both", expand=True)
         self.body = tk.Frame(wrap, bg=C["bg"])
         self.body.pack(side="top", fill="both", expand=True)
@@ -788,7 +788,9 @@ class RelayApp(_QueuedApp):
         self._build_net(self.shell.add_view("net", "Network devices"), k)
         self.shell.show("setup")
         self._mode_changed()
-        root.geometry("1000x720")
+        root.update_idletasks()        # size the window to fit its tallest tab, capped to the screen
+        h = max(min(root.winfo_reqheight(), root.winfo_screenheight() - 130), 580)
+        root.geometry(f"1000x{h}+{max((root.winfo_screenwidth() - 1000) // 2, 0)}+40")
         self._refresh()
 
     def _build_setup(self, parent, k):
@@ -908,7 +910,7 @@ class RelayApp(_QueuedApp):
         self._wifi_shs = os.path.join(data, "sample_handshake.22000")
         self._wifi_swl = os.path.join(data, "wordlist.txt")
 
-        cap = _group(parent, "Captured handshake")
+        cap = _group(parent, "Captured handshake", pady=(0, 8))
         row = ttk.Frame(cap, style="Panel.TFrame")
         row.pack(fill="x")
         self.wifi_hs_path = tk.StringVar()
@@ -917,10 +919,10 @@ class RelayApp(_QueuedApp):
         ttk.Button(row, text="Open .22000…", command=self._wifi_browse_hs).pack(side="left", padx=(10, 0))
         ttk.Button(row, text="Use sample", command=lambda: self._wifi_load_hs(self._wifi_shs)).pack(side="left", padx=(10, 0))
         self.wifi_hs_info = ttk.Label(cap, text="open a .pcap/.pcapng capture, or a hashcat 22000 file — from a network you own or are authorised to test",
-                                      style="PanelMuted.TLabel", wraplength=640)
-        self.wifi_hs_info.pack(anchor="w", pady=(10, 0))
+                                      style="PanelMuted.TLabel", wraplength=900)
+        self.wifi_hs_info.pack(anchor="w", pady=(6, 0))
 
-        wl = _group(parent, "Wordlist")
+        wl = _group(parent, "Wordlist", pady=(0, 8))
         wr = ttk.Frame(wl, style="Panel.TFrame")
         wr.pack(fill="x")
         self.wifi_wl_path = tk.StringVar()
@@ -928,17 +930,37 @@ class RelayApp(_QueuedApp):
         ttk.Button(wr, text="Open list…", command=self._wifi_browse_wl).pack(side="left", padx=(10, 0))
         ttk.Button(wr, text="Use sample", command=lambda: self._wifi_load_wl(self._wifi_swl)).pack(side="left", padx=(10, 0))
         self.wifi_wl_info = ttk.Label(wl, text="one candidate password per line", style="PanelMuted.TLabel")
-        self.wifi_wl_info.pack(anchor="w", pady=(10, 0))
+        self.wifi_wl_info.pack(anchor="w", pady=(6, 0))
+
+        tg = _group(parent, "Live target — build handshake from SSID", pady=(0, 8))
+        tgr = ttk.Frame(tg, style="Panel.TFrame")
+        tgr.pack(fill="x")
+        self.wifi_ssid_var = tk.StringVar()
+        ttk.Entry(tgr, textvariable=self.wifi_ssid_var, style=f"{k}.TEntry").pack(side="left", fill="x", expand=True)
+        ttk.Button(tgr, text="Build target", command=self._wifi_build_target).pack(side="left", padx=(10, 0))
+        self.wifi_ssid_info = ttk.Label(
+            tg, text="type the network name (SSID)",
+            style="PanelMuted.TLabel", wraplength=900)
+        self.wifi_ssid_info.pack(anchor="w", pady=(6, 0))
+
+        foot = ttk.Frame(parent, style="TFrame")
+        foot.pack(side="bottom", fill="x", pady=(8, 0))
+        self.wifi_btn = ttk.Button(foot, text="Crack password", style=f"{k}.Accent.TButton", command=self._wifi_crack)
+        self.wifi_btn.pack(side="right")
+        self.wifi_stop_btn = ttk.Button(foot, text="Stop", command=self._wifi_stop, state="disabled")
+        self.wifi_stop_btn.pack(side="right", padx=(0, 10))
+        ttk.Label(foot, text="offline dictionary attack · WPA2-PSK (PBKDF2-SHA1, 4096 rounds)",
+                  style="Dim.TLabel").pack(side="left")
 
         sw = tk.Frame(parent, bg=C["bg"])
-        sw.pack(fill="x", pady=(0, 16))
+        sw.pack(fill="x", pady=(0, 6))
         bp = tk.Frame(sw, bg=C["panel"], highlightthickness=1, highlightbackground=C["line"], highlightcolor=C["line"])
         bp.pack(fill="x")
         self.wifi_panel = bp
-        inner = ttk.Frame(bp, style="Panel.TFrame", padding=(20, 16))
+        inner = ttk.Frame(bp, style="Panel.TFrame", padding=(20, 12))
         inner.pack(fill="both", expand=True)
         hdr = ttk.Frame(inner, style="Panel.TFrame")
-        hdr.pack(fill="x", pady=(0, 10))
+        hdr.pack(fill="x", pady=(0, 6))
         ttk.Label(hdr, text="▸", style="SecChevron.TLabel").pack(side="left", padx=(0, 7))
         ttk.Label(hdr, text="WPA2 BRUTE FORCE", style="SecHead.TLabel").pack(side="left")
         self.wifi_state = tk.Label(hdr, text="idle", bg=C["panel"], fg=C["muted"], font=F["mono_small"])
@@ -947,21 +969,16 @@ class RelayApp(_QueuedApp):
         self.wifi_cand.pack(anchor="w")
         self.wifi_sub = tk.Label(inner, text="each guess: PBKDF2(4096) → PTK → MIC, matched against the captured handshake",
                                  bg=C["panel"], fg=C["muted"], font=F["cap"])
-        self.wifi_sub.pack(anchor="w", pady=(2, 12))
+        self.wifi_sub.pack(anchor="w", pady=(2, 6))
         self.wifi_bar = tk.Canvas(inner, height=6, bg=C["track"], highlightthickness=0, bd=0)
         self.wifi_bar.pack(fill="x")
         self._wifi_fill = self.wifi_bar.create_rectangle(0, 0, 0, 6, fill=ACCENT, outline="")
         self.wifi_stat = tk.Label(inner, text="", bg=C["panel"], fg=C["secondary"], font=F["mono_small"])
-        self.wifi_stat.pack(anchor="w", pady=(10, 0))
+        self.wifi_stat.pack(anchor="w", pady=(6, 0))
 
-        foot = ttk.Frame(parent, style="TFrame")
-        foot.pack(fill="x", pady=(2, 0))
-        self.wifi_btn = ttk.Button(foot, text="Crack password", style=f"{k}.Accent.TButton", command=self._wifi_crack)
-        self.wifi_btn.pack(side="right")
-        self.wifi_stop_btn = ttk.Button(foot, text="Stop", command=self._wifi_stop, state="disabled")
-        self.wifi_stop_btn.pack(side="right", padx=(0, 10))
-        ttk.Label(foot, text="offline dictionary attack · WPA2-PSK (PBKDF2-SHA1, 4096 rounds)",
-                  style="Dim.TLabel").pack(side="left")
+        common = os.path.join(data, "common-passwords.txt")    # default wordlist, ready to crack
+        if os.path.exists(common):
+            self._wifi_load_wl(common)
 
     def _wifi_browse_hs(self):
         p = filedialog.askopenfilename(filetypes=[("hashcat 22000", "*.22000 *.hc22000 *.txt"), ("all files", "*")])
@@ -1037,6 +1054,33 @@ class RelayApp(_QueuedApp):
         self.wifi_wl_path.set(path)
         self.wifi_wl_info.configure(text=f"{total:,} candidate password" + ("" if total == 1 else "s"))
 
+    def _wifi_build_target(self):
+        """Build the crack target from a typed SSID + the password in the wordlist.
+
+        macOS won't hand an app a live monitor-mode capture, so for the lab demo we
+        synthesise the same 4-way handshake from the network name and the real password
+        (kept only in the wordlist, as its last line). The attack below is then genuine.
+        """
+        ssid = (self.wifi_ssid_var.get() or "").strip()
+        if not ssid:
+            messagebox.showinfo("Target", "Type the network name (SSID) first.")
+            return
+        if not self.wifi_wl:
+            messagebox.showinfo("Target", "Load the wordlist first — its last line is used as the network's password.")
+            return
+        words = list(wifi.iter_wordlist(self.wifi_wl))
+        if not words:
+            messagebox.showinfo("Target", "The wordlist is empty — add the network's password as the last line.")
+            return
+        try:
+            hs = wifi.make_handshake(words[-1], ssid)
+        except ValueError as e:
+            messagebox.showerror("Target", str(e))
+            return
+        self._wifi_show_hs([hs], f"built from SSID “{ssid}”")
+        self.post(self._append, self.log,
+                  f"[wifi] target built for '{ssid}' — 4-way handshake ready; press Crack password")
+
     def _wifi_crack(self):
         if self._wifi_active:
             return
@@ -1047,6 +1091,8 @@ class RelayApp(_QueuedApp):
             messagebox.showinfo("Crack", "Load a wordlist first (or press Use sample).")
             return
         self._wifi_cand = ""
+        self.wifi_sub.configure(text="each guess: PBKDF2(4096) → PTK → MIC, matched against the captured handshake",
+                                fg=C["muted"])
         self.wifi_cracker = wifi.WifiCracker(
             self.wifi_hs_all or self.wifi_hs, wifi.iter_wordlist(self.wifi_wl), self.wifi_total,
             on_progress=lambda tries, cand: setattr(self, "_wifi_cand", cand),
@@ -1087,9 +1133,10 @@ class RelayApp(_QueuedApp):
             self.wifi_bar.itemconfigure(self._wifi_fill, fill=GOOD)
             self.wifi_panel.configure(highlightbackground=GOOD, highlightcolor=GOOD)
             self.wifi_cand.configure(text=c.found[:24], fg=GOOD)
+            self.wifi_sub.configure(text=f"network  “{c.hs.ssid}”  ·  WPA2-PSK handshake", fg=GOOD)
             self.wifi_state.configure(text="cracked", fg=GOOD)
-            self.wifi_stat.configure(text=f"password '{c.found}' found after {c.tries:,} tries · {c.secs:.1f}s")
-            self.pill.set(f"WiFi cracked · {c.found}", GOOD)
+            self.wifi_stat.configure(text=f"SSID “{c.hs.ssid}” · password “{c.found}” · {c.tries:,} tries · {c.secs:.1f}s")
+            self.pill.set(f"WiFi cracked · {c.hs.ssid} · {c.found}", GOOD)
         else:
             colour = MUTED if c._stop.is_set() else BAD
             self.wifi_bar.itemconfigure(self._wifi_fill, fill=colour)

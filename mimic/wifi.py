@@ -90,6 +90,40 @@ def check(hs: Handshake, password: str) -> bool:
     return verify(hs, pmk(password, hs.essid))
 
 
+def make_handshake(password: str, ssid: str, *, mac_ap: bytes = b"", mac_client: bytes = b"",
+                   anonce: bytes = b"", snonce: bytes = b"") -> Handshake:
+    """Build a genuine WPA2 4-way handshake (message 2) for a known SSID + password.
+
+    This is the same artefact a sniffer would pull off the air: a real EAPOL-Key frame
+    whose MIC is derived from this password, so the offline dictionary attack recovers it
+    only when the password is actually in the wordlist (PBKDF2 -> PTK -> MIC must match).
+    It exists for the lab demo on macOS, where the live handshake can't be captured in
+    monitor mode. Only build one for a network you own or are authorised to test.
+    """
+    if not 8 <= len(password) <= 63:
+        raise ValueError("WPA2 passphrases are 8 to 63 characters")
+    essid = ssid.encode("utf-8")
+    mac_ap = mac_ap or os.urandom(6)
+    mac_client = mac_client or os.urandom(6)
+    anonce = anonce or os.urandom(32)
+    snonce = snonce or os.urandom(32)
+    keyver = 2                                       # WPA2: AES / HMAC-SHA1
+    frame = bytearray(99)                            # EAPOL header(4) + key descriptor(95)
+    frame[0] = 0x02                                  # 802.1X-2004
+    frame[1] = 0x03                                  # type: EAPOL-Key
+    frame[2:4] = (95).to_bytes(2, "big")             # body length (total - 4)
+    frame[4] = 0x02                                  # RSN (WPA2) key descriptor
+    frame[5:7] = (0x010a).to_bytes(2, "big")         # key info: pairwise + MIC present, ver 2
+    frame[7:9] = (16).to_bytes(2, "big")             # key length
+    frame[9:17] = (1).to_bytes(8, "big")             # replay counter
+    frame[SNONCE_OFFSET:SNONCE_OFFSET + 32] = snonce  # client nonce (message 2)
+    # key IV / RSC / reserved stay zero; MIC field (81:97) stays zero; key-data length 0
+    eapol = bytes(frame)
+    kck = ptk(pmk(password, essid), mac_ap, mac_client, anonce, snonce)[:16]
+    mic = eapol_mic(kck, eapol, keyver)
+    return Handshake("eapol", essid, mac_ap, mac_client, mic, anonce, eapol, keyver)
+
+
 def parse_22000(line: str) -> Handshake:
     """Parse one hashcat 22000 line: WPA*TYPE*MIC|PMKID*MAC_AP*MAC_CLIENT*ESSID*ANONCE*EAPOL*FLAGS"""
     parts = line.strip().split("*")
