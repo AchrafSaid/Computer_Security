@@ -5,7 +5,12 @@ from typing import Callable, Dict, Optional, Tuple
 SAMPLE_RATE = 16000
 CHANNELS = 1
 SAMPLE_WIDTH = 2
-STREAM_BLOCK = 800
+# Frames per live-call UDP packet. Kept small so one packet (block*2 bytes of
+# PCM + 24 bytes crypto/seq + 28 bytes IP/UDP) stays under Tailscale's 1280-byte
+# tunnel MTU: 480 -> ~1012-byte packets, no IP fragmentation. Larger blocks (e.g.
+# 800 = 1652 bytes) fragment and lose a whole block if either half drops over the
+# internet, which sounds like heavy cutting. 480 frames = 30ms at 16kHz.
+STREAM_BLOCK = 480
 
 
 class Recorder:
