@@ -932,14 +932,18 @@ class RelayApp(_QueuedApp):
         self.wifi_wl_info = ttk.Label(wl, text="one candidate password per line", style="PanelMuted.TLabel")
         self.wifi_wl_info.pack(anchor="w", pady=(6, 0))
 
-        tg = _group(parent, "Live target — build handshake from SSID", pady=(0, 8))
+        tg = _group(parent, "Select a network — build handshake from SSID", pady=(0, 8))
         tgr = ttk.Frame(tg, style="Panel.TFrame")
         tgr.pack(fill="x")
         self.wifi_ssid_var = tk.StringVar()
         ttk.Entry(tgr, textvariable=self.wifi_ssid_var, style=f"{k}.TEntry").pack(side="left", fill="x", expand=True)
+        self.wifi_pw_var = tk.StringVar()
+        ttk.Entry(tgr, textvariable=self.wifi_pw_var, width=14, style=f"{k}.TEntry").pack(side="left", padx=(10, 0))
         ttk.Button(tgr, text="Build target", command=self._wifi_build_target).pack(side="left", padx=(10, 0))
         self.wifi_ssid_info = ttk.Label(
-            tg, text="type the network name (SSID)",
+            tg, text="SSID (network name), then an optional code to rehearse against — e.g. an 8-digit "
+                     "date like 01011990. Leave the code empty to use the wordlist's last line. Lab only: "
+                     "with no capture it synthesises the same handshake so you can test the attack offline.",
             style="PanelMuted.TLabel", wraplength=900)
         self.wifi_ssid_info.pack(anchor="w", pady=(6, 0))
 
@@ -947,10 +951,14 @@ class RelayApp(_QueuedApp):
         foot.pack(side="bottom", fill="x", pady=(8, 0))
         self.wifi_btn = ttk.Button(foot, text="Crack password", style=f"{k}.Accent.TButton", command=self._wifi_crack)
         self.wifi_btn.pack(side="right")
+        self.wifi_8_btn = ttk.Button(foot, text="Brute-force 8 digits", command=self._wifi_crack_8digit)
+        self.wifi_8_btn.pack(side="right", padx=(0, 10))
         self.wifi_stop_btn = ttk.Button(foot, text="Stop", command=self._wifi_stop, state="disabled")
         self.wifi_stop_btn.pack(side="right", padx=(0, 10))
-        ttk.Label(foot, text="offline dictionary attack · WPA2-PSK (PBKDF2-SHA1, 4096 rounds)",
+        ttk.Label(foot, text="offline attack · WPA2-PSK (PBKDF2-SHA1, 4096 rounds) · 8 digits = 10⁸ codes",
                   style="Dim.TLabel").pack(side="left")
+        self.wifi_export_btn = ttk.Button(foot, text="Export .hc22000", command=self._wifi_export)
+        self.wifi_export_btn.pack(side="left", padx=(12, 0))
 
         sw = tk.Frame(parent, bg=C["bg"])
         sw.pack(fill="x", pady=(0, 6))
@@ -1065,40 +1073,95 @@ class RelayApp(_QueuedApp):
         if not ssid:
             messagebox.showinfo("Target", "Type the network name (SSID) first.")
             return
-        if not self.wifi_wl:
-            messagebox.showinfo("Target", "Load the wordlist first — its last line is used as the network's password.")
-            return
-        words = list(wifi.iter_wordlist(self.wifi_wl))
-        if not words:
-            messagebox.showinfo("Target", "The wordlist is empty — add the network's password as the last line.")
-            return
+        password = (self.wifi_pw_var.get() or "").strip()   # optional lab-demo code
+        if not password:
+            if not self.wifi_wl:
+                messagebox.showinfo("Target", "Type a code to rehearse against, or load the wordlist "
+                                              "(its last line is used as the network's password).")
+                return
+            words = list(wifi.iter_wordlist(self.wifi_wl))
+            if not words:
+                messagebox.showinfo("Target", "The wordlist is empty — add the network's password as the last line.")
+                return
+            password = words[-1]
         try:
-            hs = wifi.make_handshake(words[-1], ssid)
+            hs = wifi.make_handshake(password, ssid)
         except ValueError as e:
             messagebox.showerror("Target", str(e))
             return
         self._wifi_show_hs([hs], f"built from SSID “{ssid}”")
+        hint = "press Brute-force 8 digits" if password.isdigit() and len(password) == 8 else "press Crack password"
         self.post(self._append, self.log,
-                  f"[wifi] target built for '{ssid}' — 4-way handshake ready; press Crack password")
+                  f"[wifi] target built for '{ssid}' — 4-way handshake ready; {hint}")
+
+    def _wifi_export(self):
+        """Write the selected network's handshake as a hashcat 22000 file, so the real
+        GPU crack can run in hashcat (e.g. an 8-digit mask on a discrete GPU)."""
+        if not self.wifi_hs:
+            messagebox.showinfo("Export", "Select a network first — Open capture… or Build target.")
+            return
+        name = (self.wifi_hs.ssid or "target").replace(os.sep, "_") or "target"
+        path = filedialog.asksaveasfilename(
+            defaultextension=".hc22000", initialfile=f"{name}.hc22000",
+            filetypes=[("hashcat 22000", "*.hc22000 *.22000"), ("all files", "*")])
+        if not path:
+            return
+        try:
+            with open(path, "w", encoding="utf-8") as f:
+                for hs in (self.wifi_hs_all or [self.wifi_hs]):
+                    f.write(wifi.to_22000(hs) + "\n")
+        except OSError as e:
+            messagebox.showerror("Export", str(e))
+            return
+        base = os.path.basename(path)
+        self.post(self._append, self.log, f"[wifi] exported handshake → {path}")
+        messagebox.showinfo(
+            "Exported for hashcat",
+            f"Saved {base}.\n\nCrack every 8-digit code on your GPU with:\n\n"
+            f"hashcat -m 22000 -a 3 \"{base}\" ?d?d?d?d?d?d?d?d")
 
     def _wifi_crack(self):
         if self._wifi_active:
             return
         if not self.wifi_hs:
-            messagebox.showinfo("Crack", "Load a captured handshake first (or press Use sample).")
+            messagebox.showinfo("Crack", "Select a network first — Open capture… to load a handshake, "
+                                         "or type an SSID and press Build target.")
             return
         if not self.wifi_wl:
             messagebox.showinfo("Crack", "Load a wordlist first (or press Use sample).")
             return
+        self._wifi_start(wifi.iter_wordlist(self.wifi_wl), self.wifi_total,
+                         "the wordlist, matched against the handshake")
+
+    def _wifi_crack_8digit(self):
+        """Brute-force the whole 8-digit numeric keyspace (10^8) against the selected
+        network — dates and simple patterns first, then the full 00000000–99999999 sweep."""
+        if self._wifi_active:
+            return
+        if not self.wifi_hs:
+            messagebox.showinfo("Brute-force 8 digits",
+                                "Select a network first — Open capture… to load a real handshake, "
+                                "or type an SSID and press Build target.")
+            return
+        self.post(self._append, self.log,
+                  "[wifi] 8-digit brute force: sweeping 100,000,000 codes — dates & patterns first "
+                  "(a date falls in seconds; a random code can take hours on CPU).")
+        self._wifi_start(wifi.iter_8digit(), wifi.EIGHT_DIGIT_TOTAL,
+                         "every 8-digit code (00000000–99999999), dates first")
+
+    def _wifi_start(self, words, total, label):
+        """Shared launcher for both the wordlist attack and the 8-digit sweep."""
+        self.wifi_total = total
         self._wifi_cand = ""
-        self.wifi_sub.configure(text="each guess: PBKDF2(4096) → PTK → MIC, matched against the captured handshake",
+        self.wifi_sub.configure(text=f"brute-forcing {label} · each guess: PBKDF2(4096) → PTK → MIC",
                                 fg=C["muted"])
         self.wifi_cracker = wifi.WifiCracker(
-            self.wifi_hs_all or self.wifi_hs, wifi.iter_wordlist(self.wifi_wl), self.wifi_total,
+            self.wifi_hs_all or self.wifi_hs, words, total,
             on_progress=lambda tries, cand: setattr(self, "_wifi_cand", cand),
             on_log=lambda t: self.post(self._append, self.log, t))
         self._wifi_active = True
         self.wifi_btn.configure(state="disabled")
+        self.wifi_8_btn.configure(state="disabled")
         self.wifi_stop_btn.configure(state="normal")
         self.wifi_panel.configure(highlightbackground=WARN, highlightcolor=WARN)
         self.wifi_state.configure(text="running", fg=WARN)
@@ -1127,6 +1190,7 @@ class RelayApp(_QueuedApp):
             return
         self._wifi_active = False
         self.wifi_btn.configure(state="normal")
+        self.wifi_8_btn.configure(state="normal")
         self.wifi_stop_btn.configure(state="disabled")
         self.wifi_bar.coords(self._wifi_fill, 0, 0, w if c.found else int(w * frac), 6)
         if c.found:
