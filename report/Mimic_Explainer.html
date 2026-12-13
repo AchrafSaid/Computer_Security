@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Mimic - Explainer and Expected Questions</title>
+<style>
+  @page { size: letter; margin: 0.8in 0.85in; }
+  * { box-sizing: border-box; }
+  html { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  body {
+    font-family: "Helvetica Neue", Arial, sans-serif;
+    font-size: 10.6pt; line-height: 1.45; color: #1B2430; background: #fff;
+    margin: 0 auto; max-width: 7in;
+  }
+  .cover { border-bottom: 2px solid #1F7A6D; padding-bottom: 12px; margin-bottom: 16px; }
+  .eyebrow { font-size: 9pt; letter-spacing: 2px; text-transform: uppercase; color: #1F7A6D; font-weight: 700; }
+  h1 { font-size: 25pt; margin: 4px 0 4px; font-weight: 800; letter-spacing: -0.3px; }
+  .sub { font-size: 12pt; color: #46505c; margin: 0; }
+  .byline { font-size: 9.5pt; color: #6B7480; margin-top: 8px; }
+  h2 { font-size: 13.5pt; margin: 16px 0 7px; padding-top: 2px; color: #122a26;
+       border-bottom: 1px solid #e3e8ec; padding-bottom: 4px; break-after: avoid; page-break-after: avoid; }
+  h2 .num { color: #1F7A6D; font-weight: 800; margin-right: 8px; }
+  h3 { font-size: 11pt; margin: 14px 0 4px; color: #1B2430; }
+  p { margin: 0 0 8px; }
+  .lead { font-size: 11.4pt; color: #2b3540; }
+  b, strong { font-weight: 700; }
+  .muted { color: #6B7480; }
+  .teal { color: #1F7A6D; }
+  .red { color: #C0392B; }
+  code, .mono { font-family: "SFMono-Regular", Consolas, "Courier New", monospace; font-size: 9.3pt;
+    background: #f2f5f6; padding: 1px 5px; border-radius: 4px; color: #0f2e29; }
+  ul { margin: 4px 0 10px; padding-left: 20px; }
+  li { margin-bottom: 3px; }
+  /* facts box */
+  .facts { border: 1px solid #dfe5ea; border-radius: 8px; background: #f7f9fa; padding: 11px 16px; margin: 10px 0 4px; }
+  .facts table { width: 100%; border-collapse: collapse; font-size: 9.9pt; }
+  .facts td { padding: 3px 6px; vertical-align: top; }
+  .facts td.k { color: #6B7480; width: 30%; white-space: nowrap; }
+  .facts td.v { color: #1B2430; }
+  .facts tr + tr td { border-top: 1px solid #e8edf0; }
+  /* stages */
+  .stages { break-inside: avoid; page-break-inside: avoid; }
+  .stage { position: relative; padding-left: 40px; margin: 7px 0; min-height: 26px; break-inside: avoid; }
+  .stage .n { position: absolute; left: 0; top: 1px; width: 27px; height: 27px; border-radius: 50%;
+    background: #1F7A6D; color: #fff; font-weight: 800; text-align: center; line-height: 27px; font-size: 11pt; }
+  .stage .t b { font-size: 10.8pt; }
+  .stage .t span { color: #6B7480; }
+  /* Q&A */
+  .qa { break-inside: avoid; page-break-inside: avoid; margin: 0 0 11px; padding: 10px 0 2px; border-top: 1px solid #edf1f3; }
+  .qa:first-of-type { border-top: 0; }
+  .q { font-weight: 700; font-size: 10.8pt; color: #122a26; margin: 0 0 4px; }
+  .q .mark { color: #1F7A6D; font-weight: 800; margin-right: 6px; }
+  .a { margin: 0; color: #28323d; }
+  .a .mark { color: #C0392B; font-weight: 800; margin-right: 6px; }
+  .tag { display: block; font-size: 8.3pt; letter-spacing: 1.2px; text-transform: uppercase;
+    color: #1F7A6D; font-weight: 700; margin: 16px 0 2px; break-after: avoid; page-break-after: avoid; }
+  .note { font-size: 9.2pt; color: #6B7480; }
+  .foot { margin-top: 20px; border-top: 1px solid #e3e8ec; padding-top: 8px; font-size: 8.8pt; color: #9aa4b0; }
+</style>
+</head>
+<body>
+
+<div class="cover">
+  <div class="eyebrow">Project explainer &amp; expected questions</div>
+  <h1>Mimic</h1>
+  <p class="sub">Breaking an encrypted voice system from the middle &mdash; and the questions you may be asked about it</p>
+  <div class="byline">Ashraf Said &amp; Nadeem Ahmed &nbsp;&middot;&nbsp; MSA University, CS401 Computer Security &nbsp;&middot;&nbsp; companion to the IEEE report</div>
+</div>
+
+<h2><span class="num">1</span>What the project is</h2>
+<p class="lead">Mimic is a complete encrypted voice system for three laptops &mdash; two people talking, and a third
+machine in the middle that attacks them. The point it proves is simple: <b>strong encryption gives no
+protection once the key is weak.</b></p>
+
+<p>The two peers (a <b>source</b> and a <b>destination</b>) exchange voice messages and make live voice calls,
+all encrypted with <b>AES-256-GCM</b> &mdash; a modern cipher with no known practical break. The third laptop
+is the <b>relay</b>, the man in the middle: every message and call passes through it, so it can watch, drop,
+or replace what it carries.</p>
+
+<p>We used one strong cipher on purpose, so the result is unambiguous: the attacker never beats the
+mathematics of AES. It wins only by <b>guessing a weak secret</b> &mdash; the Wi-Fi password, then the short
+PIN the two users share &mdash; and with those it re-derives the exact key. Give the users a long passphrase
+instead, and every attack fails.</p>
+
+<div class="facts">
+  <table>
+    <tr><td class="k">Built with</td><td class="v">Python 3 &middot; Tkinter GUI &middot; <span class="mono">cryptography</span> (AES-GCM) &middot; <span class="mono">sounddevice</span> + NumPy (audio) &middot; TCP/UDP sockets</td></tr>
+    <tr><td class="k">Cipher</td><td class="v">AES-256-GCM (authenticated); key from PBKDF2 + HKDF; mutual HMAC handshake</td></tr>
+    <tr><td class="k">Attacks</td><td class="v">Wi-Fi WPA2 cracking &rarr; PIN brute force &rarr; passive decrypt &rarr; forge &amp; live voice-converted takeover</td></tr>
+    <tr><td class="k">Voice changer</td><td class="v">seed-vc (PyTorch) real-time voice conversion, fine-tuned on the target voice</td></tr>
+    <tr><td class="k">Testing</td><td class="v">59 automated tests (34 unit + 25 integration), all passing, via <span class="mono">pytest</span></td></tr>
+  </table>
+</div>
+
+<h2><span class="num">2</span>How the attack works, in four stages</h2>
+<div class="stages">
+<div class="stage"><div class="n">1</div><div class="t"><b>Get on the network.</b> <span>Capture the Wi-Fi WPA2 handshake and recover the password offline, so the attacker can join and sit on the path.</span></div></div>
+<div class="stage"><div class="n">2</div><div class="t"><b>Crack the session PIN.</b> <span>Record the app's handshake and brute-force the short PIN, which re-creates the exact AES key.</span></div></div>
+<div class="stage"><div class="n">3</div><div class="t"><b>Decrypt (passive).</b> <span>Read the real voice &mdash; messages and live calls &mdash; while still forwarding it, so neither side notices.</span></div></div>
+<div class="stage"><div class="n">4</div><div class="t"><b>Forge &amp; take over (active).</b> <span>Inject fake messages, forge the sender's own voice, and take over a live call in real time.</span></div></div>
+</div>
+
+<h2><span class="num">3</span>Expected questions</h2>
+<p class="muted" style="margin-top:-2px">The questions below are the ones most likely to come up in the discussion, grouped by topic, with short answers you can give directly.</p>
+
+<div class="tag">General</div>
+
+<div class="qa">
+  <p class="q"><span class="mark">Q.</span>Can you describe the project in one sentence?</p>
+  <p class="a"><span class="mark">A.</span>It is an encrypted voice chat and call system for three laptops, plus a man-in-the-middle attacker that shows the encryption is useless when the key is weak &mdash; and safe when the key is strong.</p>
+</div>
+
+<div class="qa">
+  <p class="q"><span class="mark">Q.</span>What does "man in the middle" mean here?</p>
+  <p class="a"><span class="mark">A.</span>A third computer that sits on the network path between the two people. All their traffic goes through it, so it can read, drop, or replace messages. In our setup that is the relay laptop.</p>
+</div>
+
+<div class="qa">
+  <p class="q"><span class="mark">Q.</span>If the encryption is unbreakable, how did you break it?</p>
+  <p class="a"><span class="mark">A.</span>We never break AES itself. We recover the <b>key</b>. The key is built from a short PIN, and a short PIN has very few possibilities, so we simply try them all against the captured handshake until one reproduces it. That gives us the exact key the two users have.</p>
+</div>
+
+<div class="qa">
+  <p class="q"><span class="mark">Q.</span>Why build your own system instead of using TLS or Signal?</p>
+  <p class="a"><span class="mark">A.</span>To isolate one lesson cleanly. With a single strong cipher and a pre-shared key, the only way the attack can succeed is a weak key &mdash; nothing else is in the way. A production system would add forward secrecy (an authenticated Diffie-Hellman exchange), but that was not the point of this project.</p>
+</div>
+
+<div class="tag">Cryptography</div>
+
+<div class="qa">
+  <p class="q"><span class="mark">Q.</span>Which cipher did you use, and why AES-256-GCM?</p>
+  <p class="a"><span class="mark">A.</span>AES-256-GCM. "GCM" is authenticated encryption: it protects both secrecy and integrity in one step, so any tampering is detected. It is an industry standard with no known practical attack &mdash; which is exactly why it makes the point: if even this is defeated, it is the key's fault, not the cipher's.</p>
+</div>
+
+<div class="qa">
+  <p class="q"><span class="mark">Q.</span>How is the key derived?</p>
+  <p class="a"><span class="mark">A.</span>The passphrase and two fresh random numbers go through <b>PBKDF2</b> (key stretching, SHA-256) to make a master secret, then <b>HKDF</b> expands that into the AES key and an authentication key. The key is never sent &mdash; both laptops compute the same one. A mutual <b>HMAC</b> handshake proves each side knows the passphrase before any voice is exchanged.</p>
+</div>
+
+<div class="qa">
+  <p class="q"><span class="mark">Q.</span>What is the difference between a voice message and a live call?</p>
+  <p class="a"><span class="mark">A.</span>A message is recorded, then sent over <b>TCP</b>, which is ordered and reliable and reassembled on the other end. A live call is streamed in real time over <b>UDP</b>, which is low-latency and tolerates a little loss &mdash; better for a conversation.</p>
+</div>
+
+<div class="tag">Wi-Fi cracking</div>
+
+<div class="qa">
+  <p class="q"><span class="mark">Q.</span>How do you crack the Wi-Fi password?</p>
+  <p class="a"><span class="mark">A.</span>We capture the WPA2 four-way handshake the device sends when it joins. Then, offline, for each candidate password we compute <span class="mono">PMK = PBKDF2-HMAC-SHA1(password, SSID, 4096)</span>, derive the session key, and recompute the handshake's integrity code (MIC). When our MIC matches the captured one, that password is correct. No packets are sent, so it is invisible to the router.</p>
+</div>
+
+<div class="qa">
+  <p class="q"><span class="mark">Q.</span>A random password is impossible to guess &mdash; so how is this realistic?</p>
+  <p class="a"><span class="mark">A.</span>People rarely use random hotspot passwords; they use their own name, a year, a phone number. So we build a <b>targeted</b> wordlist from a person's name &mdash; every case style, separator, number, year, symbol and leetspeak variation &mdash; ranked most-likely-first. A name-based password is recovered in under a second; a long random one is never found.</p>
+</div>
+
+<div class="tag">The voice changer &amp; models</div>
+
+<div class="qa">
+  <p class="q"><span class="mark">Q.</span>What models did you use?</p>
+  <p class="a"><span class="mark">A.</span>The only machine-learning models are inside the <b>voice changer</b>; the cryptography and the Wi-Fi cracking use no AI at all &mdash; they are standard algorithms. For the real-time voice conversion we used the open-source <b>seed-vc</b> model, which is made of four parts:</p>
+  <ul>
+    <li><b>XLS-R</b> (<span class="mono">wav2vec2-xls-r-300m</span>) &mdash; listens to the attacker and extracts <i>what is said</i>, dropping the attacker's own voice identity.</li>
+    <li><b>CAMPPlus</b> &mdash; captures the <i>timbre</i> (voice fingerprint) of the target speaker from a short reference clip.</li>
+    <li><b>DiT</b> (a Diffusion Transformer, flow-matching) &mdash; combines the two to generate the target voice's spectrogram, in just 3 steps so it runs live.</li>
+    <li><b>HiFi-GAN</b> &mdash; a neural vocoder that turns that spectrogram back into audible sound.</li>
+  </ul>
+  <p class="a">We fine-tuned the model on about <b>5 minutes</b> of the target voice so it sounds like that specific person. It runs in real time on the laptop GPU (Apple-Silicon Metal, or CUDA on an NVIDIA machine).</p>
+</div>
+
+<div class="qa">
+  <p class="q"><span class="mark">Q.</span>How is the "voice-converted takeover" different from "forging in the sender's voice"?</p>
+  <p class="a"><span class="mark">A.</span>Forging by splicing reuses the sender's <i>own already-decrypted words</i>, cut and rearranged &mdash; so it is limited to things they actually said. The voice-converted takeover is <b>live</b>: the attacker speaks anything, and the model re-voices it as the sender in real time during the call. The receiver hears the sender's voice saying the attacker's words.</p>
+</div>
+
+<div class="tag">Testing</div>
+
+<div class="qa">
+  <p class="q"><span class="mark">Q.</span>Where are the test cases?</p>
+  <p class="a"><span class="mark">A.</span>In the <span class="mono">tests/</span> folder, in two files: <span class="mono">tests/test_unit.py</span> (34 unit tests) and <span class="mono">tests/test_integration.py</span> (25 integration tests) &mdash; <b>59 in total, all passing</b>. You run them with one command:</p>
+  <p class="a mono" style="margin:2px 0 6px">./.venv/bin/python -m pytest -q</p>
+  <p class="a">The <b>unit tests</b> check the small pieces in isolation &mdash; the cipher (encrypt/decrypt and tamper detection), the key derivation, the HMAC proofs, the WPA2 key hierarchy and dictionary attack, and the audio splicing. The <b>integration tests</b> run real peers and a real relay over the local machine and cover the whole flow: two-way delivery, a 60-second message, rejection of a wrong passphrase, the passive crack, the forgeries, and the live-call takeover.</p>
+</div>
+
+<div class="qa">
+  <p class="q"><span class="mark">Q.</span>How do you know the encryption is actually strong (not just claimed)?</p>
+  <p class="a"><span class="mark">A.</span>One test encrypts a constant block and measures its randomness: the ciphertext comes out at about <b>8.0 bits per byte</b> of entropy, which is indistinguishable from pure noise. Another test confirms the relay, without the key, sees only that noise &mdash; uncorrelated with the real speech.</p>
+</div>
+
+<div class="tag">Practical &amp; ethics</div>
+
+<div class="qa">
+  <p class="q"><span class="mark">Q.</span>How long does the cracking actually take?</p>
+  <p class="a"><span class="mark">A.</span>A name-based Wi-Fi password: under a second. The session PIN: a 4-digit PIN under a second, 5-digit about 6 seconds, 6-digit about a minute. A 12-character random passphrase: infeasible &mdash; it would take longer than any demo (or any lifetime).</p>
+</div>
+
+<div class="qa">
+  <p class="q"><span class="mark">Q.</span>Does it only work on one local network?</p>
+  <p class="a"><span class="mark">A.</span>No. We also ran the three machines on different networks, carrying the call over an encrypted WireGuard overlay (Tailscale). We size each audio packet to about 1 KB so it fits under the tunnel's limit without fragmenting, and a small buffer smooths the uneven timing of the internet.</p>
+</div>
+
+<div class="qa">
+  <p class="q"><span class="mark">Q.</span>What stops the attack? What is the defense?</p>
+  <p class="a"><span class="mark">A.</span>A long, unrelated passphrase &mdash; for both the Wi-Fi and the session. Then the brute force never finds the key, and because the cipher is authenticated, any forged or altered frame fails its integrity check and is rejected as a security alert. Same system, same attack: <span class="red"><b>weak key = total break</b></span>, <span class="teal"><b>strong key = safe</b></span>.</p>
+</div>
+
+<div class="qa">
+  <p class="q"><span class="mark">Q.</span>Is this legal? Was it done safely?</p>
+  <p class="a"><span class="mark">A.</span>Yes. Everything was tested only on our own laptops and our own networks, with permission, as coursework. The goal is defensive: to show, concretely, why a strong key matters. The same techniques against someone else's network or calls would be illegal.</p>
+</div>
+
+<div class="qa">
+  <p class="q"><span class="mark">Q.</span>What is the single most important takeaway?</p>
+  <p class="a"><span class="mark">A.</span>A cipher is only as strong as the key behind it. A correct AES-256-GCM system is not beaten by attacking the mathematics &mdash; it is beaten by guessing a weak Wi-Fi password or a short PIN. Security is only as strong as its weakest secret.</p>
+</div>
+
+<div class="foot">Mimic &mdash; companion to the IEEE report "Man-in-the-Middle Cryptanalysis of an AES-256-GCM Encrypted Voice System." All testing performed on the authors' own networks and devices, with permission, for CS401.</div>
+
+</body>
+</html>
