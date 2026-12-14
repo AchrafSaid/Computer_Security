@@ -11,6 +11,7 @@ from cryptography.exceptions import InvalidTag
 from . import keys as K
 
 T_HELLO, T_AUTH, T_DATA, T_BYE, T_UDP = 1, 2, 3, 4, 5
+T_UDP_CTRL = 6   # marks call-control packets (e.g. the Decrypt switch) on the UDP voice socket
 MAX_FRAME = 4 * 1024 * 1024
 DIR_INITIATOR, DIR_RESPONDER = 0x01, 0x02
 UDP_DIR_INITIATOR, UDP_DIR_RESPONDER = 0x03, 0x04
@@ -38,6 +39,12 @@ def udp_nonce(direction: int, seq: int) -> bytes:
 
 def udp_aad(direction: int, seq: int) -> bytes:
     return bytes([T_UDP, direction]) + seq.to_bytes(8, "big")
+
+
+def udp_ctrl_aad(direction: int, seq: int) -> bytes:
+    """Same nonce space as the call audio (one shared counter), but a different AAD, so a
+    control packet can never be mistaken for audio or the other way round."""
+    return bytes([T_UDP_CTRL, direction]) + seq.to_bytes(8, "big")
 
 
 def _recv_exact(sock: socket.socket, n: int) -> bytes:

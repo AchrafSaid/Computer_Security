@@ -172,6 +172,18 @@ class StreamPlayer:
             threading.Thread(target=shutdown, daemon=True).start()
 
 
+def ciphertext_as_noise(ct: bytes) -> bytes:
+    """Play encrypted bytes as if they were 16-bit audio. AES-GCM output is
+    indistinguishable from random, so this is white noise: what the call sounds like
+    without the key. Scaled down 4x (-12 dB) so it is not painfully loud. The man in the
+    middle hears exactly this, and so do the peers until someone presses Decrypt."""
+    import numpy as np
+    raw = bytes(ct[: len(ct) // 2 * 2])
+    if not raw:
+        return b""
+    return (np.frombuffer(raw, dtype="<i2") // 4).astype("<i2").tobytes()
+
+
 def list_input_devices() -> list:
     """Return [(index, name), …] for every input-capable device, default first.
     Used to pick a virtual cable (e.g. BlackHole) that carries seed-VC's cloned

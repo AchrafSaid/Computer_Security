@@ -714,3 +714,104 @@ def test_live_call_takeover_cuts_both_directions():
     assert recv_block not in got_src, "the real receiver's voice leaked to the sender during takeover"
     src.stop_call(); dst.stop_call()
     src.close(); dst.close()
+
+
+def _rms(pcm: bytes) -> float:
+    import numpy as np
+    x = np.frombuffer(pcm, dtype="<i2").astype(np.float64)
+    return float(np.sqrt(np.mean(x * x))) if len(x) else 0.0
+
+
+def test_call_noise_until_either_side_decrypts(ids):
+    """Both sides start the call hearing only noise (the packets still encrypted); one
+    Decrypt press on EITHER laptop makes both hear each other; pressing again goes back."""
+    heard = {"alice": [], "bob": []}
+    flips = {"alice": [], "bob": []}
+
+    def make(name):
+        return Peer(ids[0], name, on_log=lambda s: None,
+                    on_stream=lambda b: heard[name].append(b),
+                    on_decrypt=lambda on: flips[name].append(on))
+    src, dst = make("alice"), make("bob")
+    port, t, _ = start_dest(dst)
+    src.connect("127.0.0.1", port); t.join(5)
+    dst.start_call(decrypt=False)
+    src.start_call(decrypt=False)
+    voice_a, voice_b = tone(0.03, 440), tone(0.03, 660)      # one 30 ms call packet each
+
+    def exchange():
+        """alice and bob each send one packet; return (what bob heard, what alice heard)."""
+        heard["alice"].clear(); heard["bob"].clear()
+        src.send_stream_block(voice_a)
+        assert wait_for(lambda: heard["bob"], 5)
+        dst.send_stream_block(voice_b)            # bob replies to the address alice used
+        assert wait_for(lambda: heard["alice"], 5)
+        return heard["bob"][0], heard["alice"][0]
+
+    for got, sent in zip(exchange(), (voice_a, voice_b)):
+        assert len(got) == len(sent)                    # lasts exactly as long as the voice
+        assert got != sent
+        assert 3500 < _rms(got) < 6000                  # white noise at 1/4 scale, not a tone
+
+    src.set_call_decrypt(True)                          # alice presses Decrypt...
+    assert wait_for(lambda: flips["bob"] == [True], 5)  # ...and bob's laptop switches too
+    assert dst.call_decrypt and flips["alice"] == []
+    assert exchange() == (voice_a, voice_b)             # now they hear each other
+
+    dst.set_call_decrypt(False)                         # bob presses it again: back to noise
+    assert wait_for(lambda: flips["alice"] == [False], 5)
+    bob_hears, alice_hears = exchange()
+    assert bob_hears != voice_a and alice_hears != voice_b
+    src.stop_call(); dst.stop_call()
+    src.close(); dst.close()
+
+
+def test_call_decrypt_switch_crosses_the_relay():
+    """Through the man in the middle, one Decrypt press still switches both peers - and it
+    hands the relay nothing: without the cracked PIN it keeps hearing only noise."""
+    heard_src, heard_dst, relay_heard, flips_src = [], [], [], []
+    src = Peer(WEAK_PIN, "alice", on_log=lambda s: None, on_stream=heard_src.append,
+               on_decrypt=flips_src.append)
+    dst = Peer(WEAK_PIN, "bob", on_log=lambda s: None, on_stream=heard_dst.append)
+    dport, t, _ = start_dest(dst)
+    relay = InspectionRelay(0, "127.0.0.1", dport, "passive", capture_dir=None, on_log=lambda s: None)
+    relay.on_udp_audio = lambda d, pcm: relay_heard.append(pcm)
+    ready = threading.Event()
+    threading.Thread(target=relay.serve_once, args=(ready,), daemon=True).start()
+    ready.wait(5)
+    src.connect("127.0.0.1", relay.listen_port); t.join(5)
+    dst.start_call(decrypt=False); src.start_call(decrypt=False)
+    voice = tone(0.03, 440)
+    src.send_stream_block(voice)
+    assert wait_for(lambda: heard_dst, 5) and heard_dst[0] != voice     # bob hears noise
+    dst.send_stream_block(voice)
+    assert wait_for(lambda: heard_src, 5)
+
+    dst.set_call_decrypt(True)                          # the receiver presses Decrypt
+    assert wait_for(lambda: flips_src == [True], 5)     # the sender switched, via the relay
+    heard_dst.clear()
+    src.send_stream_block(voice)
+    assert wait_for(lambda: heard_dst, 5) and heard_dst[0] == voice
+    assert relay.aes_key is None and voice not in relay_heard
+    src.stop_call(); dst.stop_call()
+    src.close(); dst.close()
+
+
+def test_second_call_never_reuses_a_nonce(ids):
+    """Every call in a session encrypts with the same AES key, so the UDP packet counter
+    (the GCM nonce) must keep counting across calls, control packets included."""
+    src, dst = Peer(ids[0], "alice", on_log=lambda s: None), Peer(ids[1], "bob", on_log=lambda s: None)
+    port, t, _ = start_dest(dst)
+    src.connect("127.0.0.1", port); t.join(5)
+    nonces = []
+    real = src.channel.cipher.encrypt
+    src.channel.cipher.encrypt = lambda data, nonce, aad=b"": (nonces.append(nonce), real(data, nonce, aad))[1]
+    for _ in range(2):
+        src.start_call(decrypt=False)
+        src.send_stream_block(tone(0.03, 440))
+        src.set_call_decrypt(True)                      # 3 copies of the switch
+        src.send_stream_block(tone(0.03, 440))
+        src.stop_call()
+    assert len(nonces) == 2 * (1 + 3 + 1)
+    assert len(set(nonces)) == len(nonces), "a GCM nonce was reused"
+    src.close(); dst.close()

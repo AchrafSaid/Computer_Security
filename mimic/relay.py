@@ -28,10 +28,8 @@ class Intercepted:
         self.frames_data = []
 
     def as_pcm(self) -> bytes:
-        import numpy as np
-        raw = bytes(self.data[: len(self.data) // 2 * 2])
-        arr = (np.frombuffer(raw, dtype="<i2") // 4).astype("<i2")
-        return arr.tobytes()
+        from .audio import ciphertext_as_noise
+        return ciphertext_as_noise(bytes(self.data))
 
     def seconds(self, rate: int = 16000) -> float:
         return len(self.data) / 2 / rate
@@ -490,11 +488,8 @@ class InspectionRelay:
 
     @staticmethod
     def _noise_pcm(ct: bytes) -> bytes:
-        import numpy as np
-        raw = bytes(ct[: len(ct) // 2 * 2])
-        if not raw:
-            return b""
-        return (np.frombuffer(raw, dtype="<i2") // 4).astype("<i2").tobytes()
+        from .audio import ciphertext_as_noise     # the same noise the peers hear before Decrypt
+        return ciphertext_as_noise(ct)
 
     def serve_once(self, ready: Optional[threading.Event] = None) -> None:
         srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)

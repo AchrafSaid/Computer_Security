@@ -437,6 +437,7 @@ class PeerApp(_QueuedApp):
         self.recorder = audio.Recorder()
         self.player = audio.StreamPlayer()
         self.in_call = False
+        self._heard_peer = False      # has the other side's call audio started arriving?
         self.rec_start = None
         self.received = []
         os.makedirs("received", exist_ok=True)
@@ -539,8 +540,19 @@ class PeerApp(_QueuedApp):
         self.meter.pack(side="left", padx=(22, 0))
         self.file_btn = ttk.Button(vr, text="Send WAV file…", command=self.send_file, state="disabled")
         self.file_btn.pack(side="right")
-        self.call_btn = ttk.Button(vr, text="📞  Call", width=12, command=self.toggle_call, state="disabled")
-        self.call_btn.pack(side="right", padx=(0, 10))
+
+        # Live call. Both sides hear the encrypted packets (noise) until either one presses
+        # Decrypt; then both hear each other. Decrypt is enabled once the other side's audio arrives.
+        cr = ttk.Frame(rec, style="Panel.TFrame")
+        cr.pack(fill="x", pady=(14, 0))
+        self.call_btn = ttk.Button(cr, text="📞  Call", width=12, command=self.toggle_call, state="disabled")
+        self.call_btn.pack(side="left")
+        self.decrypt_btn = ttk.Button(cr, text="🔓  Decrypt", width=17, command=self.toggle_decrypt,
+                                      style=f"{k}.Accent.TButton", state="disabled")
+        self.decrypt_btn.pack(side="left", padx=(10, 0))
+        self.call_state = ttk.Label(cr, text="", style="PanelMuted.TLabel")
+        self.call_state.pack(side="left", padx=(16, 0))
+        self._set_call_state("Live call: both laptops press Call", C["muted"])
 
         ib = _group(parent, "Received", fill="both", expand=True)
         ir = ttk.Frame(ib, style="Panel.TFrame")
@@ -598,7 +610,8 @@ class PeerApp(_QueuedApp):
                          on_text=lambda s, t: self.logmsg(f"{s}: {t}"),
                          on_log=self.logmsg,
                          on_closed=lambda e: self.post(self._on_closed, e),
-                         on_stream=lambda b: self.player.feed(b))
+                         on_stream=self._on_call_audio,
+                         on_decrypt=lambda on: self.post(self._show_decrypt, on))
         self.start_btn.configure(state="disabled")
         role, host = self.role.get(), self.host.get().strip()
         self.pill.set("Waiting for peer…" if role == "listen" else "Connecting…", WARN)
@@ -642,9 +655,10 @@ class PeerApp(_QueuedApp):
             if self.rec_start is not None:
                 messagebox.showerror("Call", "Finish the current recording first.")
                 return
+            self._heard_peer = False
             try:
                 self.player.start()
-                self.peer.start_call()
+                self.peer.start_call(decrypt=False)      # every call starts on noise
                 self.recorder.start(on_block=self.peer.send_stream_block)
             except Exception as e:
                 messagebox.showerror("Microphone", str(e))
@@ -654,13 +668,52 @@ class PeerApp(_QueuedApp):
             self.call_btn.configure(text="■  End call", style=f"{self.k}.Danger.TButton")
             self.rec_btn.configure(state="disabled")
             self.file_btn.configure(state="disabled")
-            self.pill.set(f"On call · {self.peer.channel.peer_name}", GOOD)
+            name = self.peer.channel.peer_name
+            self.pill.set(f"On call · waiting for {name}", WARN)
+            self._set_call_state("Waiting for the other laptop to press Call…", WARN)
             self._call_tick()
         else:
             self._end_call()
 
+    def _set_call_state(self, text, colour):
+        self.call_state.configure(text=text, foreground=colour)
+
+    def _on_call_audio(self, block):
+        """Network thread: one call packet's worth of sound (noise or voice) to play."""
+        self.player.feed(block)
+        if self.in_call and not self._heard_peer:
+            self._heard_peer = True
+            self.post(self._peer_in_call)
+
+    def _peer_in_call(self):
+        # the other side's audio is arriving, so a Decrypt switch can reach it now
+        if self.in_call and self.peer:
+            self.decrypt_btn.configure(state="normal")
+            self._show_decrypt(self.peer.call_decrypt)
+
+    def toggle_decrypt(self):
+        if self.in_call and self.peer:
+            on = not self.peer.call_decrypt
+            self.peer.set_call_decrypt(on)        # also switches the other laptop
+            self._show_decrypt(on)
+
+    def _show_decrypt(self, on):
+        """Show what this laptop hears: the other side decrypted, or the raw ciphertext (noise)."""
+        if not (self.in_call and self.peer and self.peer.channel):
+            return
+        name = self.peer.channel.peer_name
+        if on:
+            self.decrypt_btn.configure(text="🔒  Stop decrypting", style="TButton")
+            self.pill.set(f"On call · decrypted · {name}", GOOD)
+            self._set_call_state("Decrypted: you hear each other", GOOD)
+        else:
+            self.decrypt_btn.configure(text="🔓  Decrypt", style=f"{self.k}.Accent.TButton")
+            self.pill.set(f"On call · encrypted · {name}", WARN)
+            self._set_call_state("You hear noise: the call is still encrypted", WARN)
+
     def _end_call(self):
         self.in_call = False
+        self._heard_peer = False
         try:
             self.recorder.stop()
         except Exception:
@@ -670,6 +723,8 @@ class PeerApp(_QueuedApp):
         self.player.stop()
         self.meter.set(0)
         self.call_btn.configure(text="📞  Call", style="TButton")
+        self.decrypt_btn.configure(text="🔓  Decrypt", style=f"{self.k}.Accent.TButton", state="disabled")
+        self._set_call_state("Live call: both laptops press Call", C["muted"])
         if self.peer and self.peer.channel:
             self.rec_btn.configure(state="normal")
             self.file_btn.configure(state="normal")
