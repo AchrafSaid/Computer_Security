@@ -18,17 +18,21 @@ from .keys import passphrase_warning
 from .peer import DEFAULT_PORT, Peer, VoiceMessage
 from .relay import MODES, InspectionRelay, shannon_entropy
 
-# "Hacker console": a near-black canvas, one phosphor-green accent, mono readouts.
-C = {"bg": "#0b0c0f", "panel": "#121318", "field": "#171920", "line": "#23262f",
-     "border": "#23262f", "hover": "#1c1f27", "track": "#2a2e38", "fg": "#eceef2",
-     "secondary": "#9aa0ad", "muted": "#6b7280", "faint": "#454a55", "ink": "#0b0c0f",
-     "card": "#121318"}
-ACCENT = "#35e07a"
-GOOD, BAD, WARN, MUTED = "#35e07a", "#ff5c5c", "#ffb020", C["muted"]
+APP_NAME = "Nyx"
+
+# "Synth console": a deep violet-black canvas, one magenta accent, mono readouts.
+C = {"bg": "#0c0a12", "panel": "#15121d", "field": "#1c1828", "line": "#2b2440",
+     "border": "#2b2440", "hover": "#241e35", "track": "#332b4a", "fg": "#ece9f5",
+     "secondary": "#a79ec0", "muted": "#716a88", "faint": "#473f5e", "ink": "#0c0a12",
+     "card": "#15121d"}
+ACCENT = "#b26bff"
+GOOD, BAD, WARN, MUTED = "#3ce0c6", "#ff5c8a", "#ffb84d", C["muted"]
 ACCENTS = {"peer": ACCENT, "relay": ACCENT, "lab": ACCENT}
 MAC = sys.platform == "darwin"
 WIN = sys.platform == "win32"
-MONO = ("Menlo", 12) if MAC else ("Consolas", 10)
+_UI_PREFS = ("Bahnschrift", "Corbel", "Candara", "Segoe UI")
+_MONO_PREFS = ("Cascadia Mono", "Cascadia Code", "JetBrains Mono", "Consolas", "Menlo", "Courier New")
+MONO = ("Cascadia Mono", 10) if WIN else ("Menlo", 12)
 F = {}
 
 
@@ -47,14 +51,29 @@ def _dpi_aware() -> None:
             pass
 
 
+def _pick_family(root, prefs, fallback):
+    """First installed family from prefs, else the system fallback."""
+    try:
+        have = {f.lower() for f in tkfont.families(root)}
+    except Exception:
+        have = set()
+    for p in prefs:
+        if p.lower() in have:
+            return p
+    return fallback
+
+
 def apply_theme(root) -> None:
-    fam = tkfont.nametofont("TkDefaultFont").actual("family")
+    sysfam = tkfont.nametofont("TkDefaultFont").actual("family")
+    fam = _pick_family(root, _UI_PREFS, sysfam)
+    monofam = _pick_family(root, _MONO_PREFS, MONO[0])
     base = 12 if MAC else 10
+    ms = MONO[1]
     F.update(base=(fam, base), small=(fam, base - 1), bold=(fam, base, "bold"),
-             cap=(fam, base - 2), mono_cap=(MONO[0], base - 2), tab=(fam, base), section=(fam, base - 1, "bold"),
-             head=(fam, base + 6, "bold"), word=(fam, base + 6, "bold"),
-             value=(MONO[0], base + 5), timer=(MONO[0], base + 14),
-             mono=MONO, mono_small=(MONO[0], MONO[1] - 1))
+             cap=(fam, base - 2), mono_cap=(monofam, base - 2), tab=(fam, base), section=(fam, base - 1, "bold"),
+             head=(fam, base + 6, "bold"), word=(fam, base + 7, "bold"),
+             value=(monofam, base + 5), timer=(monofam, base + 14),
+             mono=(monofam, ms), mono_small=(monofam, ms - 1))
     st = ttk.Style(root)
     st.theme_use("clam")
     root.configure(bg=C["bg"])
@@ -199,9 +218,12 @@ class Waveform(tk.Canvas):
         mid = self.h / 2
         for i, l in enumerate(self.hist):
             x = i * 5 + 3
-            hgt = max(2, l * (self.h - 8))
-            col = (self.accent if l < 0.85 else BAD) if l > 0.02 else C["track"]
-            self.create_line(x, mid - hgt / 2, x, mid + hgt / 2, width=2, capstyle="round", fill=col)
+            if l <= 0.02:
+                self.create_oval(x - 1, mid - 1, x + 1, mid + 1, fill=C["track"], outline="")
+                continue
+            hgt = max(3, l * (self.h - 10))
+            col = BAD if l >= 0.85 else _mix(self.accent, "#ffffff", min(0.45, l * 0.6))
+            self.create_line(x, mid - hgt / 2, x, mid + hgt / 2, width=3, capstyle="round", fill=col)
 
 
 class RecordButton(tk.Canvas):
@@ -257,6 +279,101 @@ class RecordButton(tk.Canvas):
             self.create_oval(c - ir, c - ir, c + ir, c + ir, fill=colour, outline="")
 
 
+class SegMeter(tk.Canvas):
+    """Segmented progress strip: filled blocks glow, the leading block breathes."""
+
+    def __init__(self, master, bg=None, n=28, height=12, gap=3):
+        bg = bg or C["panel"]
+        super().__init__(master, height=height, bg=bg, highlightthickness=0, bd=0)
+        self.n, self.gap, self.h = n, gap, height
+        self._frac, self._color = 0.0, ACCENT
+        self._phase, self._dir = 0.0, 1
+        self.bind("<Configure>", lambda e: self._draw())
+        self._animate()
+
+    def set(self, frac: float, color: str) -> None:
+        self._frac = max(0.0, min(1.0, frac))
+        self._color = color
+        self._draw()
+
+    def _draw(self):
+        self.delete("all")
+        w = self.winfo_width() or 1
+        seg = (w - self.gap * (self.n - 1)) / self.n
+        if seg <= 0:
+            return
+        lit = self._frac * self.n
+        for i in range(self.n):
+            x0 = i * (seg + self.gap)
+            if i < int(lit):
+                col = self._color
+            elif i < lit:
+                col = _mix(C["track"], self._color, 0.3 + 0.7 * self._phase)
+            else:
+                col = C["track"]
+            _round_rect(self, x0, 1, x0 + seg, self.h - 1, 2, fill=col, outline="")
+
+    def _animate(self):
+        try:
+            self._phase += 0.12 * self._dir
+            if self._phase >= 1:
+                self._phase, self._dir = 1.0, -1
+            elif self._phase <= 0:
+                self._phase, self._dir = 0.0, 1
+            self._draw()
+            self.after(70, self._animate)
+        except tk.TclError:
+            pass
+
+
+class DigitLock(tk.Canvas):
+    """A row of digit cells for a numeric PIN crack; cells spin, then lock in."""
+
+    def __init__(self, master, bg=None, cells=5, cw=34, ch=46, gap=9):
+        self.bg = bg or C["panel"]
+        self.cw, self.ch, self.gap, self.cells = cw, ch, gap, cells
+        super().__init__(master, width=self._span(cells), height=ch, bg=self.bg,
+                         highlightthickness=0, bd=0)
+        self._text, self._color, self._locked = "0" * cells, WARN, False
+        self._draw()
+
+    def _span(self, cells):
+        return cells * self.cw + (cells - 1) * self.gap
+
+    def set_cells(self, n):
+        if n != self.cells and n > 0:
+            self.cells = n
+            self.configure(width=self._span(n))
+
+    def spin(self, color=None):
+        self._locked = False
+        if color:
+            self._color = color
+        self._text = "".join(str(random.randint(0, 9)) for _ in range(self.cells))
+        self._draw()
+
+    def lock(self, text, color):
+        self._locked, self._color = True, color
+        self._text = (text or "").rjust(self.cells, "0")[-self.cells:]
+        self._draw()
+
+    def fill_char(self, ch, color):
+        self._locked, self._color = True, color
+        self._text = (ch or "·") * self.cells
+        self._draw()
+
+    def _draw(self):
+        self.delete("all")
+        for i in range(self.cells):
+            x0 = i * (self.cw + self.gap)
+            x1 = x0 + self.cw
+            edge = self._color if self._locked else C["line"]
+            face = _mix(self.bg, self._color, 0.14) if self._locked else C["field"]
+            _round_rect(self, x0, 0, x1, self.ch, 6, fill=face, outline=edge, width=1)
+            d = self._text[i] if i < len(self._text) else "0"
+            self.create_text((x0 + x1) / 2, self.ch / 2, text=d, fill=self._color, font=F["value"])
+
+
 def _group(master, title=None, fill="x", expand=False, pady=(0, 12), pad=(20, 12), side="top"):
     f = tk.Frame(master, bg=C["panel"], highlightthickness=0, bd=0)
     f.pack(side=side, fill=fill, expand=expand, pady=pady)
@@ -279,32 +396,50 @@ def _field(parent, label):
 class Console:
     """Header (wordmark + status) · horizontal tabs · switchable body · a log."""
 
-    def __init__(self, app, root, subtitle):
+    def __init__(self, app, root, subtitle, maxw=820):
         self.app = app
         self.views, self.tabs, self._titles = {}, {}, {}
         self.active = None
         root.configure(bg=C["bg"])
-        root.minsize(860, 580)
+        root.minsize(maxw + 72, 560)
         outer = tk.Frame(root, bg=C["bg"])
         outer.pack(fill="both", expand=True)
-        hd = tk.Frame(outer, bg=C["bg"])
-        hd.pack(fill="x", padx=28, pady=(16, 0))
-        left = tk.Frame(hd, bg=C["bg"])
-        left.pack(side="left")
-        tk.Label(left, text="mimic", bg=C["bg"], fg=C["fg"], font=F["word"]).pack(side="left")
-        self.cursor = tk.Label(left, text="█", bg=C["bg"], fg=ACCENT, font=F["word"])
-        self.cursor.pack(side="left", padx=(3, 0))
-        tk.Label(left, text=subtitle, bg=C["bg"], fg=C["muted"], font=F["cap"]).pack(side="left", padx=(12, 0), pady=(7, 0))
-        self._blink()
+
+        # Everything lives in one fixed-width column, centred in the window.
+        holder = tk.Frame(outer, bg=C["bg"])
+        holder.pack(fill="both", expand=True)
+        holder.grid_rowconfigure(0, weight=1)
+        holder.grid_columnconfigure(0, weight=1)
+        holder.grid_columnconfigure(1, minsize=maxw, weight=0)
+        holder.grid_columnconfigure(2, weight=1)
+        page = tk.Frame(holder, bg=C["bg"])
+        page.grid(row=0, column=1, sticky="nsew")
+
+        # Header: a centred wordmark + subtitle + status dot (never top-left).
+        hd = tk.Frame(page, bg=C["bg"])
+        hd.pack(fill="x", pady=(22, 0))
+        brand = tk.Frame(hd, bg=C["bg"])
+        brand.pack()
+        tk.Label(brand, text=APP_NAME.upper(), bg=C["bg"], fg=ACCENT, font=F["word"]).pack(side="left")
+        self.cursor = tk.Label(brand, text="▍", bg=C["bg"], fg=ACCENT, font=F["word"])
+        self.cursor.pack(side="left", padx=(5, 0))
+        tk.Label(hd, text=subtitle, bg=C["bg"], fg=C["muted"], font=F["cap"]).pack(pady=(4, 0))
         self.status = StatusDot(hd)
-        self.status.pack(side="right", pady=(4, 0))
-        self.tabwrap = tk.Frame(outer, bg=C["bg"])
-        self.tabwrap.pack(fill="x", padx=28, pady=(12, 0))
-        tk.Frame(outer, bg=C["line"], height=1).pack(fill="x", pady=(10, 0))
-        wrap = tk.Frame(outer, bg=C["bg"])
-        wrap.pack(fill="both", expand=True, padx=28, pady=(14, 16))
+        self.status.pack(pady=(11, 0))
+        self._pulse, self._pulse_dir = 0.0, 1
+        self._blink()
+
+        # Centred tab row.
+        self.tabwrap = tk.Frame(page, bg=C["bg"])
+        self.tabwrap.pack(fill="x", pady=(20, 0))
+        self.tabrow = tk.Frame(self.tabwrap, bg=C["bg"])
+        self.tabrow.pack()
+        tk.Frame(page, bg=C["line"], height=1).pack(fill="x", pady=(12, 0))
+
+        wrap = tk.Frame(page, bg=C["bg"])
+        wrap.pack(fill="both", expand=True, pady=(16, 18))
         self.titlbl = tk.Label(wrap, text="", bg=C["bg"], fg=C["fg"], font=F["head"])
-        self.titlbl.pack(anchor="w", pady=(0, 10))
+        self.titlbl.pack(pady=(0, 12))
         logp = _group(wrap, "Activity", side="bottom", pady=(10, 0))
         self.log = app._make_log(logp, height=3)
         self.log.pack(fill="both", expand=True)
@@ -315,8 +450,13 @@ class Console:
 
     def _blink(self):
         try:
-            self.cursor.configure(fg=C["bg"] if self.cursor.cget("fg") == ACCENT else ACCENT)
-            self.cursor.after(530, self._blink)
+            self._pulse += 0.09 * self._pulse_dir
+            if self._pulse >= 1.0:
+                self._pulse, self._pulse_dir = 1.0, -1
+            elif self._pulse <= 0.0:
+                self._pulse, self._pulse_dir = 0.0, 1
+            self.cursor.configure(fg=_mix(C["bg"], ACCENT, 0.2 + 0.8 * self._pulse))
+            self.cursor.after(55, self._blink)
         except tk.TclError:
             pass
 
@@ -328,10 +468,10 @@ class Console:
         return f
 
     def add_tab(self, name, label):
-        wrap = tk.Frame(self.tabwrap, bg=C["bg"], cursor="hand2")
-        wrap.pack(side="left", padx=(0, 24))
+        wrap = tk.Frame(self.tabrow, bg=C["bg"], cursor="hand2")
+        wrap.pack(side="left", padx=14)
         lbl = tk.Label(wrap, text=label, bg=C["bg"], fg=C["muted"], font=F["tab"])
-        lbl.pack(anchor="w")
+        lbl.pack()
         bar = tk.Frame(wrap, bg=C["bg"], height=2)
         bar.pack(fill="x", pady=(7, 0))
         for w in (wrap, lbl):
@@ -430,7 +570,7 @@ class PeerApp(_QueuedApp):
 
     def __init__(self, root: tk.Tk):
         super().__init__(root)
-        root.title("Mimic - Peer")
+        root.title(f"{APP_NAME} — Peer")
         self.k = _accent_styles(root, "peer")
         self.accent = ACCENTS["peer"]
         self.peer = None
@@ -445,7 +585,7 @@ class PeerApp(_QueuedApp):
 
     def _build(self):
         k = self.k
-        self.shell = Console(self, self.root, f"peer · {local_ip()}")
+        self.shell = Console(self, self.root, f"peer · {local_ip()}", maxw=720)
         self.pill = self.shell.status
         self.pill.set("not connected", MUTED)
         self.log = self.shell.log
@@ -454,7 +594,10 @@ class PeerApp(_QueuedApp):
         self._build_connect(self.shell.add_view("connect", "Connection"), k)
         self._build_voice(self.shell.add_view("voice", "Voice messages"), k)
         self.shell.show("connect")
-        self.root.geometry("940x660")
+        self.root.update_idletasks()
+        h = max(min(self.root.winfo_reqheight(), self.root.winfo_screenheight() - 130), 600)
+        x = max((self.root.winfo_screenwidth() - 820) // 2, 0)
+        self.root.geometry(f"820x{h}+{x}+40")
         self.root.protocol("WM_DELETE_WINDOW", self.quit)
 
     def _build_connect(self, parent, k):
@@ -810,7 +953,7 @@ MODE_INFO = {
 class RelayApp(_QueuedApp):
     def __init__(self, root: tk.Tk):
         super().__init__(root)
-        root.title("Mimic - Man in the middle")
+        root.title(f"{APP_NAME} — Man in the middle")
         k = self.k = _accent_styles(root, "relay")
         self.accent = ACCENTS["relay"]
         self.relay = None
@@ -828,7 +971,7 @@ class RelayApp(_QueuedApp):
         self._recovering = False
         self._shown_sig = None
         self._showing_messages = False
-        self.shell = Console(self, root, f"man in the middle · {local_ip()}")
+        self.shell = Console(self, root, f"man in the middle · {local_ip()}", maxw=900)
         self.pill = self.shell.status
         self.pill.set("idle", MUTED)
         self.log = self.shell.log
@@ -1033,9 +1176,8 @@ class RelayApp(_QueuedApp):
         self.wifi_sub = tk.Label(inner, text="each guess: PBKDF2(4096) → PTK → MIC, matched against the captured handshake",
                                  bg=C["panel"], fg=C["muted"], font=F["cap"])
         self.wifi_sub.pack(anchor="w", pady=(2, 6))
-        self.wifi_bar = tk.Canvas(inner, height=6, bg=C["track"], highlightthickness=0, bd=0)
-        self.wifi_bar.pack(fill="x")
-        self._wifi_fill = self.wifi_bar.create_rectangle(0, 0, 0, 6, fill=ACCENT, outline="")
+        self.wifi_meter = SegMeter(inner, bg=C["panel"], n=34)
+        self.wifi_meter.pack(fill="x")
         self.wifi_stat = tk.Label(inner, text="", bg=C["panel"], fg=C["secondary"], font=F["mono_small"])
         self.wifi_stat.pack(anchor="w", pady=(6, 0))
 
@@ -1235,10 +1377,8 @@ class RelayApp(_QueuedApp):
         total = max(self.wifi_total, 1)
         tries = c.tries
         frac = min(1.0, tries / total)
-        w = self.wifi_bar.winfo_width() or 1
         if not c.done:
-            self.wifi_bar.coords(self._wifi_fill, 0, 0, int(w * frac), 6)
-            self.wifi_bar.itemconfigure(self._wifi_fill, fill=WARN)
+            self.wifi_meter.set(frac, WARN)
             self.wifi_cand.configure(text=(self._wifi_cand or "…")[:24], fg=WARN)
             self.wifi_stat.configure(text=f"{tries:,} / {total:,} passwords tried")
             self.root.after(60, self._wifi_tick)
@@ -1247,9 +1387,8 @@ class RelayApp(_QueuedApp):
         self.wifi_btn.configure(state="normal")
         self.wifi_8_btn.configure(state="normal")
         self.wifi_stop_btn.configure(state="disabled")
-        self.wifi_bar.coords(self._wifi_fill, 0, 0, w if c.found else int(w * frac), 6)
         if c.found:
-            self.wifi_bar.itemconfigure(self._wifi_fill, fill=GOOD)
+            self.wifi_meter.set(1.0, GOOD)
             self.wifi_panel.configure(highlightbackground=GOOD, highlightcolor=GOOD)
             self.wifi_cand.configure(text=c.found[:24], fg=GOOD)
             self.wifi_sub.configure(text=f"network  “{c.hs.ssid}”  ·  WPA2-PSK handshake", fg=GOOD)
@@ -1258,7 +1397,7 @@ class RelayApp(_QueuedApp):
             self.pill.set(f"WiFi cracked · {c.hs.ssid} · {c.found}", GOOD)
         else:
             colour = MUTED if c._stop.is_set() else BAD
-            self.wifi_bar.itemconfigure(self._wifi_fill, fill=colour)
+            self.wifi_meter.set(frac, colour)
             self.wifi_panel.configure(highlightbackground=colour, highlightcolor=colour)
             self.wifi_cand.configure(text="—" * 8, fg=colour)
             self.wifi_state.configure(text="stopped" if c._stop.is_set() else "no match", fg=colour)
@@ -1378,14 +1517,13 @@ class RelayApp(_QueuedApp):
         ttk.Label(hdr, text="BRUTE FORCE", style="SecHead.TLabel").pack(side="left")
         self.brute_state = tk.Label(hdr, text="running", bg=C["panel"], fg=WARN, font=F["mono_small"])
         self.brute_state.pack(side="right")
-        self.brute_cand = tk.Label(inner, text="00000", bg=C["panel"], fg=WARN, font=F["timer"])
-        self.brute_cand.pack(anchor="w")
+        self.brute_lock = DigitLock(inner, bg=C["panel"], cells=5)
+        self.brute_lock.pack(anchor="w")
         self.brute_sub = tk.Label(inner, text="spraying every PIN at the handshake until the key falls out…",
                                   bg=C["panel"], fg=C["muted"], font=F["cap"])
-        self.brute_sub.pack(anchor="w", pady=(2, 12))
-        self.brute_bar = tk.Canvas(inner, height=6, bg=C["track"], highlightthickness=0, bd=0)
-        self.brute_bar.pack(fill="x")
-        self._brute_fill = self.brute_bar.create_rectangle(0, 0, 0, 6, fill=WARN, outline="")
+        self.brute_sub.pack(anchor="w", pady=(10, 12))
+        self.brute_meter = SegMeter(inner, bg=C["panel"], n=28)
+        self.brute_meter.pack(fill="x")
         self.brute_stat = tk.Label(inner, text="", bg=C["panel"], fg=C["secondary"], font=F["mono_small"])
         self.brute_stat.pack(anchor="w", pady=(10, 0))
         self._brute_active = False
@@ -1444,28 +1582,25 @@ class RelayApp(_QueuedApp):
                             MUTED, "·" * digits, 0.0)
 
     def _brute_render(self, frac, tries, pin, digits=5):
-        w = self.brute_bar.winfo_width() or 1
-        self.brute_bar.coords(self._brute_fill, 0, 0, int(w * frac), 6)
         total = max(getattr(self.relay, "crack_total", 10 ** digits) if self.relay else 10 ** digits, 1)
+        self.brute_lock.set_cells(digits)
         if pin is None:
-            self.brute_cand.configure(text=f"{random.randint(0, total - 1):0{digits}d}", fg=WARN)
-            self.brute_bar.itemconfigure(self._brute_fill, fill=WARN)
+            self.brute_lock.spin(WARN)
+            self.brute_meter.set(frac, WARN)
             self.brute_panel.configure(highlightbackground=WARN, highlightcolor=WARN)
             self.brute_state.configure(text="running", fg=WARN)
             self.brute_stat.configure(text=f"{tries:,} / {total:,} keys tried")
         else:
-            self.brute_cand.configure(text=pin, fg=GOOD)
-            self.brute_bar.itemconfigure(self._brute_fill, fill=GOOD)
+            self.brute_lock.lock(pin, GOOD)
+            self.brute_meter.set(1.0, GOOD)
             self.brute_panel.configure(highlightbackground=GOOD, highlightcolor=GOOD)
             self.brute_state.configure(text="cracked", fg=GOOD)
             self.brute_stat.configure(text=f"PIN recovered after {tries:,} keys · AES-256 key exposed")
 
     def _brute_end(self, state, stat, colour, cand, frac):
-        w = self.brute_bar.winfo_width() or 1
-        self.brute_bar.coords(self._brute_fill, 0, 0, int(w * frac), 6)
-        self.brute_bar.itemconfigure(self._brute_fill, fill=colour)
+        self.brute_meter.set(frac, colour)
         self.brute_panel.configure(highlightbackground=colour, highlightcolor=colour)
-        self.brute_cand.configure(text=cand, fg=colour)
+        self.brute_lock.fill_char(cand[:1] if cand else "·", colour)
         self.brute_state.configure(text=state, fg=colour)
         self.brute_stat.configure(text=stat)
 
